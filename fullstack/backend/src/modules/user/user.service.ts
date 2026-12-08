@@ -5,6 +5,7 @@ import { User } from '../../models/user.js';
 import { sequelize, Level, UserLevel, Enrollment, Section, Course, AcademicYear, CURRENT_LEVEL_ORDER } from '../../models/index.js';
 import { ENROLLMENT_STATUS } from '../../constants.js';
 import { todayLocalDate } from '../../utils/date.js';
+import { signToken } from '../../utils/jwt.js';
 
 /**
  * SERVICE DE USUARIOS / ALUMNOS
@@ -269,7 +270,22 @@ export class UserService {
     const userData = foundUser.toJSON();
     delete userData.password;
 
-    return userData;
+    const token = signToken({
+      id: Number(foundUser.id),
+      role: foundUser.role,
+    });
+
+    return { user: userData, token };
+  }
+
+  async getMe(id: number) {
+    const foundUser: any = await User.findOne({
+      where: { id, active: true }
+    });
+    if (!foundUser) {
+      throw new UserError('Usuario no encontrado o inactivo', 404);
+    }
+    return foundUser.toJSON();
   }
 
   // Detalle de un alumno con su historial de niveles y sus cursadas (404 si no existe)

@@ -1,5 +1,5 @@
 import type { Request, Response, NextFunction } from 'express';
-import { parseId } from '../../errors/AppError.js';
+import { AppError, parseId } from '../../errors/AppError.js';
 import { sendSuccess } from '../../utils/response.js';
 import { UserService } from './user.service.js';
 
@@ -44,9 +44,19 @@ export const checkStudentDni = async (req: Request, res: Response, next: NextFun
 export const login = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
   try {
     const { username, password } = req.body;
-    const userData = await userService.login(username, password);
+    const loginResult = await userService.login(username, password);
 
-    sendSuccess(res, userData, 'Inicio de sesión exitoso');
+    sendSuccess(res, loginResult, 'Inicio de sesión exitoso');
+  } catch (error) {
+    next(error);
+  }
+};
+
+// GET /api/users/me → devuelve los datos del usuario autenticado
+export const getMe = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    const user = await userService.getMe(req.user!.id);
+    sendSuccess(res, user, 'Sesión válida');
   } catch (error) {
     next(error);
   }
@@ -56,6 +66,9 @@ export const login = async (req: Request, res: Response, next: NextFunction): Pr
 export const getUserById = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
   try {
     const id = parseId(req.params.id);
+    if (req.user?.role !== 'ADMIN' && req.user?.id !== id) {
+      throw new AppError('No tenés permisos para ver los datos de otro usuario', 403);
+    }
     const foundUser = await userService.findById(id);
     sendSuccess(res, foundUser, 'Alumno encontrado exitosamente');
   } catch (error) {

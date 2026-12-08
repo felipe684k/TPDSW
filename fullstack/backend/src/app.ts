@@ -15,6 +15,7 @@ import cors from 'cors';
 import bcrypt from 'bcryptjs';
 import { sequelize, User, Level } from './models/index.js';
 import { errorHandler, isDatabaseConnectionError, DB_UNAVAILABLE_MESSAGE } from './middlewares/errorHandler.js';
+import { authenticate, requireAdmin } from './middlewares/auth.js';
 import { AppError } from './errors/AppError.js';
 
 // ─── DATOS INICIALES ────────────────────────────────────────────────────────
@@ -173,14 +174,14 @@ app.use(express.json());  // convierte el body JSON del pedido en un objeto (req
 
 // Rutas: cada módulo tiene su router; acá se define el prefijo de URL de cada uno
 app.use('/api/users', userRouter);
-app.use('/api/professors', professorRouter);
-app.use('/api/levels', levelRoutes);
-app.use('/api/courses', courseRoutes);
-app.use('/api/enrollments', enrollmentRoutes);
-app.use('/api/tuition-fees', tuitionFeeRoutes);
-app.use('/api/classrooms', classroomRoutes);
-app.use('/api/academic-years', academicYearRoutes);
-app.use('/api/sections', sectionRoutes);
+app.use('/api/professors', authenticate, requireAdmin, professorRouter);
+app.use('/api/levels', authenticate, requireAdmin, levelRoutes);
+app.use('/api/courses', authenticate, requireAdmin, courseRoutes);
+app.use('/api/enrollments', authenticate, requireAdmin, enrollmentRoutes);
+app.use('/api/tuition-fees', authenticate, requireAdmin, tuitionFeeRoutes);
+app.use('/api/classrooms', authenticate, requireAdmin, classroomRoutes);
+app.use('/api/academic-years', authenticate, requireAdmin, academicYearRoutes);
+app.use('/api/sections', authenticate, requireAdmin, sectionRoutes);
 app.use('/api/payments', paymentRouter);
 
 // Health check: además de responder, verifica que la base de datos esté disponible.

@@ -1,5 +1,5 @@
 import type { Request, Response, NextFunction } from 'express';
-import { parseId } from '../../errors/AppError.js';
+import { AppError, parseId } from '../../errors/AppError.js';
 import { sendSuccess } from '../../utils/response.js';
 import { PaymentService } from './payment.service.js';
 
@@ -27,6 +27,9 @@ export const getAllPayments = async (req: Request, res: Response, next: NextFunc
 export const getStudentAccountStatus = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
   try {
     const id_user = parseId(req.params.id_user);
+    if (req.user?.role !== 'ADMIN' && req.user?.id !== id_user) {
+      throw new AppError('No tenés permisos para ver el estado de cuenta de otro alumno', 403);
+    }
     const { id_academic_year } = req.query;
 
     const result = await paymentService.getStudentAccountStatus(

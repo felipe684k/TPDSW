@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { getAllPayments, getStudentAccountStatus, registerPayment, getDebtors } from './payment.controller.js';
+import { authenticate, requireAdmin } from '../../middlewares/auth.js';
 
 /**
  * ROUTER DE PAGOS  (montado en /api/payments, ver app.ts)
@@ -11,9 +12,9 @@ import { getAllPayments, getStudentAccountStatus, registerPayment, getDebtors } 
  */
 const router = Router();
 
-router.get('/', getAllPayments);  // listar todos los pagos
-router.get('/debtors', getDebtors);  // reporte de alumnos con deuda
-router.get('/student/:id_user', getStudentAccountStatus);  // estado de cuenta de un alumno (matrícula y cuotas)
-router.post('/', registerPayment);  // registrar un pago (total o parcial)
+router.get('/', authenticate, requireAdmin, getAllPayments);  // listar todos los pagos (solo ADMIN)
+router.get('/debtors', authenticate, requireAdmin, getDebtors);  // reporte de alumnos con deuda (solo ADMIN)
+router.get('/student/:id_user', authenticate, getStudentAccountStatus);  // estado de cuenta (ADMIN o el propio alumno)
+router.post('/', authenticate, requireAdmin, registerPayment);  // registrar un pago (solo ADMIN)
 
 export default router;
