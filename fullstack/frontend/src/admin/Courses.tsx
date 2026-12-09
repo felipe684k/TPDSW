@@ -560,7 +560,7 @@ export default function Courses() {
             <div className="flex flex-col gap-1.5 pt-3 mt-2 border-t border-slate-200">
               <label className="text-xs font-semibold text-indigo-400">Cuota Mensual Inicial ($) *</label>
               <input 
-                type="number" required placeholder="15000" min="0" step="0.01"
+                type="number" required placeholder="15000" min="0.01" step="0.01"
                 value={formData.initial_tuition_fee}
                 onChange={e => setFormData({...formData, initial_tuition_fee: e.target.value})}
                 className="border border-indigo-500/30 rounded p-2.5 text-xs bg-white text-slate-700 outline-none focus:border-indigo-500"
@@ -624,7 +624,7 @@ export default function Courses() {
           <div>
             <label className="text-xs font-semibold text-slate-500 block mb-1">Nuevo Costo Mensual ($)</label>
             <input 
-              type="number" required placeholder="ej. 18000" min="0" step="0.01"
+              type="number" required placeholder="ej. 18000" min="0.01" step="0.01"
               value={newTuitionFeeAmount} onChange={e => setNewTuitionFeeAmount(e.target.value)}
               className="w-full border border-slate-200 bg-white text-slate-700 rounded p-2 text-sm outline-none focus:border-emerald-500"
             />
