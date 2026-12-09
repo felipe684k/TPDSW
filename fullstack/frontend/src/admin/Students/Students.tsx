@@ -25,6 +25,7 @@ export default function Students() {
 
   const [debtorsModalOpen, setDebtorsModalOpen] = useState(false)
   const [debtorsList, setDebtorsList] = useState<Debtor[]>([])
+  const [debtorsError, setDebtorsError] = useState<string | null>(null)
   const [academicYears, setAcademicYears] = useState<AcademicYear[]>([])
   const [selectedDebtYear, setSelectedDebtYear] = useState<string>('all')
 
@@ -57,9 +58,11 @@ export default function Students() {
     try {
       const idYear = yearFilter === 'all' ? undefined : Number(yearFilter)
       const data = await paymentService.getDebtors(idYear)
+      setDebtorsError(null)
       setDebtorsList(data || [])
     } catch (error) {
       console.error("Error loading debtors", error)
+      setDebtorsError('No se pudo cargar el reporte de deudores. Verificá la conexión e intentá de nuevo.')
     }
   }
 
@@ -376,6 +379,22 @@ export default function Students() {
               </select>
             </div>
           </div>
+
+          {debtorsError && (
+            <div role="alert" className="bg-rose-50 border border-rose-200 text-rose-700 p-3 rounded-lg text-xs flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <span>⚠️</span>
+                <strong className="font-semibold">{debtorsError}</strong>
+              </div>
+              <button
+                type="button"
+                onClick={() => fetchDebtors(selectedDebtYear)}
+                className="shrink-0 bg-white border border-rose-200 text-rose-700 hover:bg-rose-100 px-3 py-1 rounded-lg font-semibold cursor-pointer"
+              >
+                Reintentar
+              </button>
+            </div>
+          )}
 
           <div className="overflow-x-auto rounded-lg border border-slate-200">
             <table className="w-full text-left border-collapse text-xs">

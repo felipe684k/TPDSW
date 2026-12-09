@@ -50,7 +50,7 @@ export default function PaymentModal({ isOpen, onClose, studentId }: PaymentModa
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false)
   const [loadError, setLoadError] = useState<string | null>(null)
 
-  const loadAccountStatus = async (id: number, academicYearId?: number | '') => {
+  const loadAccountStatus = async (id: number, academicYearId?: number | '', isCancelled?: () => boolean) => {
     setLoading(true)
     setLoadError(null)
     try {
@@ -58,6 +58,7 @@ export default function PaymentModal({ isOpen, onClose, studentId }: PaymentModa
         ? (academicYearId === '' ? undefined : Number(academicYearId)) 
         : (selectedAcademicYearId === '' ? undefined : Number(selectedAcademicYearId))
       const data = await paymentService.getStudentAccountStatus(id, ayParam)
+      if (isCancelled?.()) return
       const enrolls = data.enrollments || []
       setEnrollmentsList(enrolls)
       if (enrolls.length > 0) {
@@ -80,6 +81,7 @@ export default function PaymentModal({ isOpen, onClose, studentId }: PaymentModa
       console.warn('Error loading installments from backend:', e)
     }
 
+    if (isCancelled?.()) return
     // Si el backend falla no se inventan cuotas: se avisa el error y no se muestra nada
     setLoadError('No se pudo cargar el estado de cuenta. Verificá la conexión e intentá de nuevo.')
     setEnrollmentsList([])
@@ -88,29 +90,6 @@ export default function PaymentModal({ isOpen, onClose, studentId }: PaymentModa
     setInstallments([])
     setHasEnrollment(false)
     setLoading(false)
-  }
-
-  const fetchAcademicYears = async () => {
-    try {
-      const data = await academicYearService.getAcademicYears()
-      if (data && Array.isArray(data) && data.length > 0) {
-        setAcademicYears(data)
-        if (!selectedAcademicYearId) {
-          const currentYear = new Date().getFullYear()
-          const matched = data.find(ay => {
-            const yr = (String(ay.start_date).match(/^(\d{4})/) ? Number(String(ay.start_date).slice(0, 4)) : new Date(ay.start_date).getUTCFullYear())
-            return yr === currentYear || ay.name.includes(currentYear.toString())
-          })
-          const defaultId = matched ? matched.id_academic_year! : data[data.length - 1].id_academic_year!
-          setSelectedAcademicYearId(defaultId)
-          if (studentId) {
-            loadAccountStatus(studentId, defaultId)
-          }
-        }
-      }
-    } catch (e) {
-      console.warn('Error loading academic years:', e)
-    }
   }
 
   const fetchStudents = async () => {
@@ -133,16 +112,43 @@ export default function PaymentModal({ isOpen, onClose, studentId }: PaymentModa
   }
 
   useEffect(() => {
-    if (isOpen) {
-      fetchStudents()
-      fetchAcademicYears()
-    }
-  }, [isOpen])
+    if (!isOpen) return
 
-  useEffect(() => {
-    if (isOpen && studentId) {
-      setSelectedStudent(studentId)
-      loadAccountStatus(studentId, selectedAcademicYearId)
+    let cancelled = false
+    fetchStudents()
+
+    const initModal = async () => {
+      let yearId: number | '' = selectedAcademicYearId
+      try {
+        const data = await academicYearService.getAcademicYears()
+        if (cancelled) return
+        if (data && Array.isArray(data) && data.length > 0) {
+          setAcademicYears(data)
+          if (!yearId) {
+            const currentYear = new Date().getFullYear()
+            const matched = data.find(ay => {
+              const yr = (String(ay.start_date).match(/^(\d{4})/) ? Number(String(ay.start_date).slice(0, 4)) : new Date(ay.start_date).getUTCFullYear())
+              return yr === currentYear || ay.name.includes(currentYear.toString())
+            })
+            yearId = matched ? matched.id_academic_year! : data[data.length - 1].id_academic_year!
+            setSelectedAcademicYearId(yearId)
+          }
+        }
+      } catch (e) {
+        console.warn('Error loading academic years:', e)
+      }
+
+      if (cancelled) return
+      if (studentId) {
+        setSelectedStudent(studentId)
+        loadAccountStatus(studentId, yearId, () => cancelled)
+      }
+    }
+
+    initModal()
+
+    return () => {
+      cancelled = true
     }
   }, [isOpen, studentId])
 
@@ -267,9 +273,10 @@ export default function PaymentModal({ isOpen, onClose, studentId }: PaymentModa
                 <span>📅</span> Ciclo Lectivo:
               </label>
               <select
+                disabled={loading}
                 value={selectedAcademicYearId}
                 onChange={e => handleAcademicYearChange(e.target.value === '' ? '' : Number(e.target.value))}
-                className="w-full border border-slate-300 rounded-lg p-2 text-xs bg-white text-slate-800 font-semibold outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 transition-all cursor-pointer"
+                className="w-full border border-slate-300 rounded-lg p-2 text-xs bg-white text-slate-800 font-semibold outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 transition-all cursor-pointer disabled:bg-slate-100 disabled:text-slate-400 disabled:cursor-not-allowed"
               >
                 <option value="">-- Todos los Ciclos Lectivos --</option>
                 {academicYears.map(ay => (
@@ -286,10 +293,10 @@ export default function PaymentModal({ isOpen, onClose, studentId }: PaymentModa
                 <span>📚</span> Curso a Consultar / Cobrar:
               </label>
               <select
-                disabled={enrollmentsList.length === 0}
+                disabled={loading || enrollmentsList.length === 0}
                 value={selectedEnrollmentId}
                 onChange={e => setSelectedEnrollmentId(e.target.value === '' ? '' : Number(e.target.value))}
-                className="w-full border border-slate-300 rounded-lg p-2 text-xs bg-white text-slate-800 font-semibold outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 transition-all cursor-pointer disabled:bg-slate-100 disabled:text-slate-400"
+                className="w-full border border-slate-300 rounded-lg p-2 text-xs bg-white text-slate-800 font-semibold outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 transition-all cursor-pointer disabled:bg-slate-100 disabled:text-slate-400 disabled:cursor-not-allowed"
               >
                 {enrollmentsList.length > 1 && (
                   <option value="">-- Ver Todos los Cursos ({enrollmentsList.length}) --</option>

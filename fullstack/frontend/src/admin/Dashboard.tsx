@@ -26,17 +26,12 @@ export default function Dashboard({ setActiveTab }: DashboardProps) {
   const [academicYears, setAcademicYears] = useState<AcademicYear[]>([])
   const [selectedAcademicYear, setSelectedAcademicYear] = useState<string>('all')
   const [paymentStudentId, setPaymentStudentId] = useState<number | null>(null)
+  const [loadError, setLoadError] = useState<string | null>(null)
 
-  const fetchDebtorsReport = (yearFilter: string = selectedAcademicYear) => {
-    const idYear = yearFilter === 'all' ? undefined : Number(yearFilter)
-    paymentService.getDebtors(idYear)
-      .then(data => setDebtorsList(data || []))
-      .catch(() => setDebtorsList([]))
-  }
-
-  useEffect(() => {
+  const fetchSummary = () => {
     dashboardService.getSummary()
       .then(summary => {
+        setLoadError(null)
         setStudentsCount(summary.studentsCount || 0)
         setEnrollmentsCount(summary.enrollmentsCount || 0)
         setSectionsCount(summary.sectionsCount || 0)
@@ -47,7 +42,25 @@ export default function Dashboard({ setActiveTab }: DashboardProps) {
         setEnrollmentsCount(0)
         setSectionsCount(0)
         setRecentEnrollments([])
+        setLoadError('No se pudo cargar el panel. Verificá la conexión e intentá de nuevo.')
       })
+  }
+
+  const fetchDebtorsReport = (yearFilter: string = selectedAcademicYear) => {
+    const idYear = yearFilter === 'all' ? undefined : Number(yearFilter)
+    paymentService.getDebtors(idYear)
+      .then(data => {
+        setLoadError(null)
+        setDebtorsList(data || [])
+      })
+      .catch(() => {
+        setDebtorsList([])
+        setLoadError('No se pudo cargar el reporte de deudores. Verificá la conexión e intentá de nuevo.')
+      })
+  }
+
+  useEffect(() => {
+    fetchSummary()
 
     academicYearService.getAcademicYears()
       .then(data => setAcademicYears(data || []))
@@ -77,6 +90,25 @@ export default function Dashboard({ setActiveTab }: DashboardProps) {
           Ir a Inscripciones ➔
         </button>
       </div>
+
+      {loadError && (
+        <div role="alert" className="bg-rose-50 border border-rose-200 text-rose-700 p-4 rounded-xl text-xs flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <span>⚠️</span>
+            <strong className="font-semibold">{loadError}</strong>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              fetchSummary()
+              fetchDebtorsReport(selectedAcademicYear)
+            }}
+            className="shrink-0 bg-white border border-rose-200 text-rose-700 hover:bg-rose-100 px-3 py-1.5 rounded-lg font-semibold cursor-pointer"
+          >
+            Reintentar
+          </button>
+        </div>
+      )}
 
       {/* KPIs Grid */}
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4">

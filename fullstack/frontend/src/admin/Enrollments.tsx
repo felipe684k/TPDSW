@@ -18,6 +18,7 @@ export default function Enrollments() {
   const [selectedSection, setSelectedSection] = useState<string>('all');
   const [expandedEnrollmentId, setExpandedEnrollmentId] = useState<number | null>(null);
   const [studentDetails, setStudentDetails] = useState<Record<number, any>>({});
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [enrollmentToDelete, setEnrollmentToDelete] = useState<number | null>(null);
@@ -36,6 +37,7 @@ export default function Enrollments() {
       setSections(data);
     } catch (error) {
       console.error('Failed to fetch sections:', error);
+      setLoadError('No se pudieron cargar las comisiones. Verificá la conexión e intentá de nuevo.');
     }
   };
 
@@ -44,9 +46,11 @@ export default function Enrollments() {
       const data = await enrollmentService.getEnrollments(
         sectionFilter === 'all' ? undefined : sectionFilter
       );
+      setLoadError(null);
       setEnrollments(data);
     } catch (error) {
       console.error('Failed to fetch enrollments:', error);
+      setLoadError('No se pudieron cargar las inscripciones. Verificá la conexión e intentá de nuevo.');
     }
   };
 
@@ -430,6 +434,25 @@ export default function Enrollments() {
           )}
         </div>
       </div>
+
+      {loadError && (
+        <div role="alert" className="bg-rose-50 border border-rose-200 text-rose-700 p-4 rounded-xl text-xs flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <span>⚠️</span>
+            <strong className="font-semibold">{loadError}</strong>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              fetchSections();
+              fetchEnrollments(selectedSection);
+            }}
+            className="shrink-0 bg-white border border-rose-200 text-rose-700 hover:bg-rose-100 px-3 py-1.5 rounded-lg font-semibold cursor-pointer"
+          >
+            Reintentar
+          </button>
+        </div>
+      )}
 
       <DataTable
         title="Alumnos Inscriptos"
