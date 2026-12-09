@@ -421,6 +421,41 @@ export class PaymentService {
       throw new PaymentError('Monto y mes de cuota válidos son requeridos.', 400);
     }
 
+    const ALLOWED_PAYMENT_METHODS = new Set([
+      'Efectivo',
+      'Transferencia',
+      'Transferencia Bancaria',
+      'Tarjeta',
+      'Tarjeta de Crédito',
+      'Tarjeta de Débito',
+      'Cash',
+      'Bank Transfer',
+      'Card'
+    ]);
+    const resolvedMethod = payment_method !== undefined && payment_method !== null && String(payment_method).trim() !== ''
+      ? String(payment_method).trim()
+      : 'Efectivo';
+    if (!ALLOWED_PAYMENT_METHODS.has(resolvedMethod)) {
+      throw new PaymentError(`Método de pago inválido: "${resolvedMethod}".`, 400);
+    }
+
+    let actualDate = todayLocalDate();
+    if (payment_date !== undefined && payment_date !== null && String(payment_date).trim() !== '') {
+      const cleanDate = String(payment_date).trim();
+      const match = cleanDate.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+      const validCalendarDate = match !== null && (() => {
+        const y = Number(match[1]);
+        const m = Number(match[2]);
+        const d = Number(match[3]);
+        const dt = new Date(Date.UTC(y, m - 1, d));
+        return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
+      })();
+      if (!validCalendarDate) {
+        throw new PaymentError('La fecha de pago debe tener formato válido YYYY-MM-DD.', 400);
+      }
+      actualDate = cleanDate;
+    }
+
     // Transacción + bloqueo pesimista sobre la inscripción para evitar doble cobro y sobrepagos concurrentes
     const t = await sequelize.transaction();
     try {
@@ -518,7 +553,6 @@ export class PaymentService {
         throw new PaymentError(`El monto a pagar (${formatMoney(payAmount)}) supera el saldo pendiente (${formatMoney(remainingBefore)}).`, 400);
       }
 
-      const actualDate = payment_date || todayLocalDate();
       const newTotalPaid = alreadyPaid + payAmount;
       const newStatus = newTotalPaid >= baseAmount ? 'Pagado' : 'Parcial';
 
@@ -530,7 +564,7 @@ export class PaymentService {
         discount: 0,
         status: newStatus,
         installment_month: installmentName,
-        payment_method: payment_method || 'Efectivo'
+        payment_method: resolvedMethod
       }, { transaction: t });
 
       await t.commit();

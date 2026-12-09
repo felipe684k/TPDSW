@@ -13,6 +13,15 @@ import { PaymentService } from './payment.service.js';
  */
 const paymentService = new PaymentService();
 
+const parseOptionalAcademicYearId = (raw: unknown): number | undefined => {
+  if (raw === undefined || raw === null || raw === '' || raw === 'all') return undefined;
+  const parsed = Number(raw);
+  if (!Number.isInteger(parsed) || parsed <= 0) {
+    throw new AppError('El ciclo lectivo indicado no es válido', 400);
+  }
+  return parsed;
+};
+
 // GET /api/payments → lista todos los pagos registrados
 export const getAllPayments = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
   try {
@@ -30,11 +39,11 @@ export const getStudentAccountStatus = async (req: Request, res: Response, next:
     if (req.user?.role !== 'ADMIN' && req.user?.id !== id_user) {
       throw new AppError('No tenés permisos para ver el estado de cuenta de otro alumno', 403);
     }
-    const { id_academic_year } = req.query;
+    const academicYearId = parseOptionalAcademicYearId(req.query.id_academic_year);
 
     const result = await paymentService.getStudentAccountStatus(
       id_user,
-      id_academic_year ? Number(id_academic_year) : undefined
+      academicYearId
     );
 
     if (result.enrollments.length === 0 && result.message) {
@@ -77,10 +86,8 @@ export const registerPayment = async (req: Request, res: Response, next: NextFun
 // GET /api/payments/debtors?id_academic_year= → reporte de alumnos con cuotas vencidas sin pagar
 export const getDebtors = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
   try {
-    const { id_academic_year } = req.query;
-    const debtors = await paymentService.getDebtors(
-      id_academic_year ? Number(id_academic_year) : undefined
-    );
+    const academicYearId = parseOptionalAcademicYearId(req.query.id_academic_year);
+    const debtors = await paymentService.getDebtors(academicYearId);
     sendSuccess(res, debtors, 'Reporte de deudores obtenido exitosamente');
   } catch (error) {
     next(error);

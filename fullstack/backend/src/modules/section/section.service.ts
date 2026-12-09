@@ -135,10 +135,21 @@ export class SectionService {
   private validateSchedulesList(schedules?: ScheduleItemDto[]) {
     if (!schedules || schedules.length === 0) return;
 
-    // Cada bloque tiene que terminar después de empezar
+    const TIME_REGEX = /^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/;
+
+    // Cada bloque debe tener formato HH:mm (o HH:mm:ss) válido y terminar después de empezar
     for (const reqSchedule of schedules) {
-      if (reqSchedule.start_time >= reqSchedule.end_time) {
-        const dayName = DAY_LABELS[reqSchedule.day] || reqSchedule.day;
+      const dayName = DAY_LABELS[reqSchedule.day] || reqSchedule.day;
+      if (!reqSchedule.day || !DAY_LABELS[reqSchedule.day]) {
+        throw new SectionError(`Día de cursado inválido: "${reqSchedule.day ?? ''}".`, 400);
+      }
+      if (!TIME_REGEX.test(String(reqSchedule.start_time ?? '')) || !TIME_REGEX.test(String(reqSchedule.end_time ?? ''))) {
+        throw new SectionError(
+          `Horario inválido el día ${dayName}: las horas deben tener formato HH:mm válido (00:00 a 23:59).`,
+          400
+        );
+      }
+      if (reqSchedule.start_time.slice(0, 5) >= reqSchedule.end_time.slice(0, 5)) {
         throw new SectionError(
           `Horario inválido el día ${dayName}: la hora de fin debe ser posterior a la hora de inicio.`,
           400
@@ -153,10 +164,14 @@ export class SectionService {
       for (let j = i + 1; j < schedules.length; j++) {
         const a = schedules[i]!;
         const b = schedules[j]!;
-        if (a.day === b.day && a.start_time < b.end_time && a.end_time > b.start_time) {
+        const aStart = a.start_time.slice(0, 5);
+        const aEnd = a.end_time.slice(0, 5);
+        const bStart = b.start_time.slice(0, 5);
+        const bEnd = b.end_time.slice(0, 5);
+        if (a.day === b.day && aStart < bEnd && aEnd > bStart) {
           const dayName = DAY_LABELS[a.day] || a.day;
           throw new SectionError(
-            `Los horarios cargados para la comisión se superponen entre sí el día ${dayName} (${a.start_time.slice(0, 5)}–${a.end_time.slice(0, 5)} y ${b.start_time.slice(0, 5)}–${b.end_time.slice(0, 5)}).`,
+            `Los horarios cargados para la comisión se superponen entre sí el día ${dayName} (${aStart}–${aEnd} y ${bStart}–${bEnd}).`,
             409
           );
         }
