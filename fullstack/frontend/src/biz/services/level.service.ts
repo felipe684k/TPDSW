@@ -33,21 +33,5 @@ export function sortLevelsByProgression(levels: Level[]): Level[] {
 export const levelService = {
   getLevels: async (): Promise<Level[]> => {
     return (await apiFetch<Level[]>(API_URL, {}, 'Error al obtener los niveles')) || [];
-  },
-
-  createLevel: async (data: Omit<Level, 'level_code'>): Promise<Level> => {
-    return await apiFetch<Level>(
-      API_URL,
-      { method: 'POST', body: JSON.stringify(data) },
-      'Error al crear el nivel'
-    );
-  },
-
-  updateLevel: async (id: number, data: Partial<Level>): Promise<Level> => {
-    return await apiFetch<Level>(
-      `${API_URL}/${id}`,
-      { method: 'PUT', body: JSON.stringify(data) },
-      'Error al actualizar el nivel'
-    );
   }
 };

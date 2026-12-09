@@ -163,6 +163,7 @@ import classroomRoutes from './modules/classroom/classroom.router.js';
 import academicYearRoutes from './modules/academic_year/academic_year.router.js';
 import sectionRoutes from './modules/section/section.router.js';
 import paymentRouter from './modules/payment/payment.router.js';
+import dashboardRouter from './modules/dashboard/dashboard.router.js';
 
 const app = express();
 // Puerto del servidor: se toma del .env (PORT) y, si no está definido, se usa 3000
@@ -183,6 +184,7 @@ app.use('/api/classrooms', authenticate, requireAdmin, classroomRoutes);
 app.use('/api/academic-years', authenticate, requireAdmin, academicYearRoutes);
 app.use('/api/sections', authenticate, requireAdmin, sectionRoutes);
 app.use('/api/payments', paymentRouter);
+app.use('/api/dashboard', authenticate, requireAdmin, dashboardRouter);
 
 // Health check: además de responder, verifica que la base de datos esté disponible.
 // El front lo consulta cada 5 segundos para mostrar el cartel de conexión.

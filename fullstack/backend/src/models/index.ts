@@ -35,30 +35,30 @@ import Payment from './payment.js';
 // ─── RELACIONES ─────────────────────────────────────────────────────────────
 
 // Nivel → nivel siguiente (relación recursiva: la tabla level se relaciona consigo misma)
-Level.belongsTo(Level, { as: 'NextLevel', foreignKey: 'next_level_code' });
-Level.hasMany(Level, { as: 'PreviousLevels', foreignKey: 'next_level_code' });
+Level.belongsTo(Level, { as: 'NextLevel', foreignKey: 'next_level_code', onDelete: 'SET NULL' });
+Level.hasMany(Level, { as: 'PreviousLevels', foreignKey: 'next_level_code', onDelete: 'SET NULL' });
 
 // Curso → Nivel: cada curso es de un nivel; un nivel tiene muchos cursos
-Course.belongsTo(Level, { foreignKey: 'level_code', as: 'level' });
-Level.hasMany(Course, { foreignKey: 'level_code', as: 'courses' });
+Course.belongsTo(Level, { foreignKey: 'level_code', as: 'level', onDelete: 'RESTRICT' });
+Level.hasMany(Course, { foreignKey: 'level_code', as: 'courses', onDelete: 'RESTRICT' });
 
 // Arancel → Curso: un curso tiene muchas cuotas (historial de precios)
-TuitionFee.belongsTo(Course, { foreignKey: 'id_course', as: 'course' });
-Course.hasMany(TuitionFee, { foreignKey: 'id_course', as: 'tuition_fees' });
+TuitionFee.belongsTo(Course, { foreignKey: 'id_course', as: 'course', onDelete: 'RESTRICT' });
+Course.hasMany(TuitionFee, { foreignKey: 'id_course', as: 'tuition_fees', onDelete: 'RESTRICT' });
 
 // Alumno ↔ Nivel (muchos a muchos con la tabla user_level): historial de niveles aprobados
 User.belongsToMany(Level, { through: UserLevel, foreignKey: 'id_user', otherKey: 'level_code', as: 'levels' });
 Level.belongsToMany(User, { through: UserLevel, foreignKey: 'level_code', otherKey: 'id_user', as: 'users' });
 
 // Comisión → Curso, Aula y Ciclo lectivo: cada comisión tiene uno de cada uno
-Section.belongsTo(Course, { foreignKey: 'id_course', as: 'course' });
-Course.hasMany(Section, { foreignKey: 'id_course', as: 'sections' });
+Section.belongsTo(Course, { foreignKey: 'id_course', as: 'course', onDelete: 'RESTRICT' });
+Course.hasMany(Section, { foreignKey: 'id_course', as: 'sections', onDelete: 'RESTRICT' });
 
-Section.belongsTo(Classroom, { foreignKey: 'id_classroom', as: 'classroom' });
-Classroom.hasMany(Section, { foreignKey: 'id_classroom', as: 'sections' });
+Section.belongsTo(Classroom, { foreignKey: 'id_classroom', as: 'classroom', onDelete: 'RESTRICT' });
+Classroom.hasMany(Section, { foreignKey: 'id_classroom', as: 'sections', onDelete: 'RESTRICT' });
 
-Section.belongsTo(AcademicYear, { foreignKey: 'id_academic_year', as: 'academic_year' });
-AcademicYear.hasMany(Section, { foreignKey: 'id_academic_year', as: 'sections' });
+Section.belongsTo(AcademicYear, { foreignKey: 'id_academic_year', as: 'academic_year', onDelete: 'RESTRICT' });
+AcademicYear.hasMany(Section, { foreignKey: 'id_academic_year', as: 'sections', onDelete: 'RESTRICT' });
 
 // Docente ↔ Comisión (muchos a muchos con la tabla user_section): qué docentes dictan cada comisión
 User.belongsToMany(Section, { through: UserSection, foreignKey: 'id_user', otherKey: 'id_section', as: 'sections' });
@@ -69,15 +69,15 @@ Section.belongsToMany(Schedule, { through: SectionSchedule, foreignKey: 'id_sect
 Schedule.belongsToMany(Section, { through: SectionSchedule, foreignKey: 'id_schedule', otherKey: 'id_section', as: 'sections' });
 
 // Inscripción → Alumno y Comisión: cada inscripción es de un alumno en una comisión
-Enrollment.belongsTo(User, { foreignKey: 'id_user', as: 'user' });
-User.hasMany(Enrollment, { foreignKey: 'id_user', as: 'enrollments' });
+Enrollment.belongsTo(User, { foreignKey: 'id_user', as: 'user', onDelete: 'RESTRICT' });
+User.hasMany(Enrollment, { foreignKey: 'id_user', as: 'enrollments', onDelete: 'RESTRICT' });
 
-Enrollment.belongsTo(Section, { foreignKey: 'id_section', as: 'section' });
-Section.hasMany(Enrollment, { foreignKey: 'id_section', as: 'enrollments' });
+Enrollment.belongsTo(Section, { foreignKey: 'id_section', as: 'section', onDelete: 'RESTRICT' });
+Section.hasMany(Enrollment, { foreignKey: 'id_section', as: 'enrollments', onDelete: 'RESTRICT' });
 
 // Pago → Inscripción: una inscripción tiene muchos pagos (matrícula y cuotas)
-Payment.belongsTo(Enrollment, { foreignKey: 'id_enrollment', as: 'enrollment' });
-Enrollment.hasMany(Payment, { foreignKey: 'id_enrollment', as: 'payments' });
+Payment.belongsTo(Enrollment, { foreignKey: 'id_enrollment', as: 'enrollment', onDelete: 'RESTRICT' });
+Enrollment.hasMany(Payment, { foreignKey: 'id_enrollment', as: 'payments', onDelete: 'RESTRICT' });
 
 // Orden para obtener el nivel actual de un alumno: el primero de la lista 'levels'.
 // El nivel actual es siempre el más avanzado que tiene aprobado (level_code DESC),

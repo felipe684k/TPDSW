@@ -537,8 +537,7 @@ export class UserService {
       throw error;
     }
 
-    const { password: _omitPassword, ...safeData } = dataToUpdate;
-    return { dni, ...safeData, level_code };
+    return await this.findById(id);
   }
 
   // Baja lógica del alumno: se libera su DNI, email y username con el sufijo "_deleted_<fecha>"

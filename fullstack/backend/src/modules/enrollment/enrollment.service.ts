@@ -50,25 +50,7 @@ export class EnrollmentService {
           model: User,
           as: 'user',
           include: [
-            { model: Level, as: 'levels' },
-            {
-              model: Enrollment,
-              as: 'enrollments',
-              include: [
-                {
-                  model: Section,
-                  as: 'section',
-                  include: [
-                    {
-                      model: Course,
-                      as: 'course',
-                      include: [{ model: Level, as: 'level' }]
-                    },
-                    { model: AcademicYear, as: 'academic_year' }
-                  ]
-                }
-              ]
-            }
+            { model: Level, as: 'levels' }
           ]
         },
         {

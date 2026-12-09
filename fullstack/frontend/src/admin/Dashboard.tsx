@@ -1,10 +1,8 @@
 import { SIDEBAR_TABS } from '../shared/Sidebar.const'
 import { useEffect, useState } from 'react'
-import { studentService } from '../biz/services/student.service'
 import { paymentService, type Debtor } from '../biz/services/payment.service'
-import { enrollmentService } from '../biz/services/enrollment.service'
 import { academicYearService, type AcademicYear } from '../biz/services/academicYear.service'
-import { sectionService } from '../biz/services/section.service'
+import { dashboardService, type RecentEnrollment } from '../biz/services/dashboard.service'
 import PaymentModal from './Students/PaymentModal'
 import { theme } from '../shared/theme'
 import { formatDateAR } from '../biz/date'
@@ -21,7 +19,8 @@ const normalizeStatus = (s?: string) => {
 
 export default function Dashboard({ setActiveTab }: DashboardProps) {
   const [studentsCount, setStudentsCount] = useState<number>(0)
-  const [enrollmentsList, setEnrollmentsList] = useState<any[]>([])
+  const [enrollmentsCount, setEnrollmentsCount] = useState<number>(0)
+  const [recentEnrollments, setRecentEnrollments] = useState<RecentEnrollment[]>([])
   const [sectionsCount, setSectionsCount] = useState<number>(0)
   const [debtorsList, setDebtorsList] = useState<Debtor[]>([])
   const [academicYears, setAcademicYears] = useState<AcademicYear[]>([])
@@ -36,15 +35,19 @@ export default function Dashboard({ setActiveTab }: DashboardProps) {
   }
 
   useEffect(() => {
-    studentService.getStudents().then(data => setStudentsCount(data.length)).catch(() => setStudentsCount(0))
-
-    enrollmentService.getEnrollments()
-      .then(data => setEnrollmentsList(data || []))
-      .catch(() => setEnrollmentsList([]))
-
-    sectionService.getSections()
-      .then(data => setSectionsCount(data?.length || 0))
-      .catch(() => setSectionsCount(0))
+    dashboardService.getSummary()
+      .then(summary => {
+        setStudentsCount(summary.studentsCount || 0)
+        setEnrollmentsCount(summary.enrollmentsCount || 0)
+        setSectionsCount(summary.sectionsCount || 0)
+        setRecentEnrollments(summary.recentEnrollments || [])
+      })
+      .catch(() => {
+        setStudentsCount(0)
+        setEnrollmentsCount(0)
+        setSectionsCount(0)
+        setRecentEnrollments([])
+      })
 
     academicYearService.getAcademicYears()
       .then(data => setAcademicYears(data || []))
@@ -87,7 +90,7 @@ export default function Dashboard({ setActiveTab }: DashboardProps) {
         <div className={`${theme.card.wrapper} p-4 flex items-center gap-4`}>
           <div className="w-11 h-11 rounded bg-cyan-100 flex items-center justify-center text-lg">📝</div>
           <div>
-            <div className="text-xl font-bold text-slate-800">{enrollmentsList.length}</div>
+            <div className="text-xl font-bold text-slate-800">{enrollmentsCount}</div>
             <div className="text-[11px] text-slate-500 font-medium mt-1">Inscripciones</div>
           </div>
         </div>
@@ -219,10 +222,10 @@ export default function Dashboard({ setActiveTab }: DashboardProps) {
               </tr>
             </thead>
             <tbody className={`divide-y divide-slate-200`}>
-              {enrollmentsList.length === 0 ? (
+              {recentEnrollments.length === 0 ? (
                 <tr><td colSpan={5} className="p-4 text-center text-slate-500 text-xs">No hay inscripciones para mostrar</td></tr>
               ) : (
-                enrollmentsList.slice(0, 5).map((e) => {
+                recentEnrollments.map((e) => {
                   const statusLabel = normalizeStatus(e.status);
                   return (
                     <tr key={e.id_enrollment} className="hover:bg-slate-50 transition-colors">
