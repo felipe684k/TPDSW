@@ -1,4 +1,5 @@
 import { API_BASE_URL } from '../config';
+import { apiFetch } from '../apiClient';
 
 export interface Professor {
   id?: number;
@@ -16,27 +17,20 @@ const API_URL = `${API_BASE_URL}/professors`;
 
 export const professorService = {
   getProfessors: async (search?: string, status?: string): Promise<Professor[]> => {
-    try {
-      const url = new URL(API_URL);
-      if (search) url.searchParams.append('search', search);
-      if (status) url.searchParams.append('status', status);
-      
-      const response = await fetch(url.toString());
-      if (!response.ok) throw new Error('Error al obtener los profesores');
-      const json = await response.json();
-      return json.data || [];
-    } catch (error) {
-      console.error(error);
-      throw error;
-    }
+    const url = new URL(API_URL);
+    if (search) url.searchParams.append('search', search);
+    if (status) url.searchParams.append('status', status);
+
+    return (await apiFetch<Professor[]>(url.toString(), {}, 'Error al obtener los profesores')) || [];
   },
 
   checkDni: async (dni: string): Promise<Professor | null> => {
     try {
-      const response = await fetch(`${API_URL}/check-dni/${dni}`);
-      if (!response.ok) return null;
-      const json = await response.json();
-      return json.data;
+      return await apiFetch<Professor | null>(
+        `${API_URL}/check-dni/${encodeURIComponent(dni)}`,
+        {},
+        'Error al verificar DNI'
+      );
     } catch (error) {
       console.error(error);
       return null;
@@ -44,55 +38,26 @@ export const professorService = {
   },
 
   createProfessor: async (professor: Partial<Professor>): Promise<Professor> => {
-    try {
-      const response = await fetch(API_URL, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(professor),
-      });
-      if (!response.ok) {
-      const errorJson = await response.json().catch(() => null);
-      throw new Error(errorJson?.message || 'Error al registrar el profesor');
-    }
-      const json = await response.json();
-      return json.data;
-    } catch (error) {
-      console.error(error);
-      throw error;
-    }
+    return await apiFetch<Professor>(
+      API_URL,
+      { method: 'POST', body: JSON.stringify(professor) },
+      'Error al registrar el profesor'
+    );
   },
 
   updateProfessor: async (id: number, professor: Partial<Professor>): Promise<Professor> => {
-    try {
-      const response = await fetch(`${API_URL}/${id}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(professor),
-      });
-      if (!response.ok) {
-      const errorJson = await response.json().catch(() => null);
-      throw new Error(errorJson?.message || 'Error al actualizar el profesor');
-    }
-      const json = await response.json();
-      return json.data;
-    } catch (error) {
-      console.error(error);
-      throw error;
-    }
+    return await apiFetch<Professor>(
+      `${API_URL}/${id}`,
+      { method: 'PUT', body: JSON.stringify(professor) },
+      'Error al actualizar el profesor'
+    );
   },
 
   deleteProfessor: async (id: number): Promise<void> => {
-    try {
-      const response = await fetch(`${API_URL}/${id}`, {
-        method: 'DELETE',
-      });
-      if (!response.ok) {
-        const errorJson = await response.json().catch(() => null);
-        throw new Error(errorJson?.message || 'Error al desactivar el profesor');
-      }
-    } catch (error) {
-      console.error(error);
-      throw error;
-    }
+    await apiFetch<null>(
+      `${API_URL}/${id}`,
+      { method: 'DELETE' },
+      'Error al desactivar el profesor'
+    );
   }
 };

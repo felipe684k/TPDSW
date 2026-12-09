@@ -1,4 +1,5 @@
 import { API_BASE_URL } from '../config';
+import { apiFetch } from '../apiClient';
 
 export interface Enrollment {
     id_enrollment: number;
@@ -70,69 +71,34 @@ export interface Enrollment {
 const API_URL = `${API_BASE_URL}/enrollments`;
 
 export const enrollmentService = {
-
     getEnrollments: async (id_section?: number | string): Promise<Enrollment[]> => {
-        try {
-            const url = (id_section !== undefined && id_section !== '' && id_section !== 'all')
-                ? `${API_URL}?id_section=${encodeURIComponent(id_section)}`
-                : API_URL;
-            const response = await fetch(url);
-            if (!response.ok) throw new Error('Error al obtener las inscripciones');
-            const json = await response.json();
-            return json.data || [];
-        } catch (error) {
-            console.error(error);
-            throw error;
-        }
+        const url = (id_section !== undefined && id_section !== '' && id_section !== 'all')
+            ? `${API_URL}?id_section=${encodeURIComponent(id_section)}`
+            : API_URL;
+        return (await apiFetch<Enrollment[]>(url, {}, 'Error al obtener las inscripciones')) || [];
     },
 
     createEnrollment: async (enrollmentData: any): Promise<Enrollment> => {
-        try {
-            const response = await fetch(API_URL, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(enrollmentData),
-            });
-            const json = await response.json();
-            if (!response.ok) throw new Error(json.message || 'Error al crear la inscripción');
-            return json.data;
-        } catch (error) {
-            console.error(error);
-            throw error;
-        }
+        return await apiFetch<Enrollment>(
+            API_URL,
+            { method: 'POST', body: JSON.stringify(enrollmentData) },
+            'Error al crear la inscripción'
+        );
     },
 
     updateEnrollment: async (id: number, enrollmentData: any): Promise<Enrollment> => {
-        try {
-            const response = await fetch(`${API_URL}/${id}`, {
-                method: 'PUT',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(enrollmentData),
-            });
-            if (!response.ok) {
-                const errorJson = await response.json().catch(() => null);
-                throw new Error(errorJson?.message || 'Error al actualizar la inscripción');
-            }
-            const json = await response.json();
-            return json.data;
-        } catch (error) {
-            console.error(error);
-            throw error;
-        }
+        return await apiFetch<Enrollment>(
+            `${API_URL}/${id}`,
+            { method: 'PUT', body: JSON.stringify(enrollmentData) },
+            'Error al actualizar la inscripción'
+        );
     },
 
     deleteEnrollment: async (id: number): Promise<void> => {
-        try {
-            const response = await fetch(`${API_URL}/${id}`, {
-                method: 'DELETE',
-            });
-            if (!response.ok) {
-                const errorJson = await response.json().catch(() => null);
-                throw new Error(errorJson?.message || 'Error al desactivar la inscripción');
-            }
-        } catch (error) {
-            console.error(error);
-            throw error;
-        }
+        await apiFetch<null>(
+            `${API_URL}/${id}`,
+            { method: 'DELETE' },
+            'Error al desactivar la inscripción'
+        );
     }
 };

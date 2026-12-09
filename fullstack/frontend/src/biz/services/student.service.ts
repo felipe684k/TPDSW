@@ -1,3 +1,6 @@
+import { API_BASE_URL } from '../config';
+import { apiFetch } from '../apiClient';
+
 export interface Student {
   id?: number;
   dni: string;
@@ -13,36 +16,24 @@ export interface Student {
   role: 'STUDENT' | 'PROFESSOR' | 'ADMIN';
 }
 
-import { API_BASE_URL } from '../config';
-
 const API_URL = `${API_BASE_URL}/users`;
 
 export const studentService = {
   getStudents: async (): Promise<Student[]> => {
-    try {
-      const response = await fetch(API_URL);
-      if (!response.ok) throw new Error('Error al obtener los alumnos');
-      const json = await response.json();
-      return json.data || [];
-    } catch (error) {
-      console.error(error);
-      throw error;
-    }
+    return (await apiFetch<Student[]>(API_URL, {}, 'Error al obtener los alumnos')) || [];
   },
 
   getStudentById: async (id: number): Promise<any> => {
-    const response = await fetch(`${API_URL}/${id}`);
-    if (!response.ok) throw new Error('Error al obtener el detalle del alumno');
-    const json = await response.json();
-    return json.data;
+    return await apiFetch<any>(`${API_URL}/${id}`, {}, 'Error al obtener el detalle del alumno');
   },
 
   checkDni: async (dni: string): Promise<any> => {
     try {
-      const response = await fetch(`${API_URL}/check-dni/${dni}`);
-      if (!response.ok) return null;
-      const json = await response.json();
-      return json.data;
+      return await apiFetch<any>(
+        `${API_URL}/check-dni/${encodeURIComponent(dni)}`,
+        {},
+        'Error al verificar DNI'
+      );
     } catch (error) {
       console.error(error);
       return null;
@@ -50,54 +41,26 @@ export const studentService = {
   },
 
   createStudent: async (student: Omit<Student, 'role'>): Promise<Student> => {
-    try {
-      const response = await fetch(API_URL, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ ...student, role: 'STUDENT' }),
-      });
-      if (!response.ok) {
-      const errorJson = await response.json().catch(() => null);
-      throw new Error(errorJson?.message || 'Error al registrar el alumno');
-    }
-      return await response.json();
-    } catch (error) {
-      console.error(error);
-      throw error;
-    }
+    return await apiFetch<Student>(
+      API_URL,
+      { method: 'POST', body: JSON.stringify({ ...student, role: 'STUDENT' }) },
+      'Error al registrar el alumno'
+    );
   },
 
   updateStudent: async (id: number, student: Partial<Student>): Promise<Student> => {
-    try {
-      const response = await fetch(`${API_URL}/${id}`, {
-        method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(student),
-      });
-      if (!response.ok) {
-      const errorJson = await response.json().catch(() => null);
-      throw new Error(errorJson?.message || 'Error al actualizar el alumno');
-    }
-      return await response.json();
-    } catch (error) {
-      console.error(error);
-      throw error;
-    }
+    return await apiFetch<Student>(
+      `${API_URL}/${id}`,
+      { method: 'PUT', body: JSON.stringify(student) },
+      'Error al actualizar el alumno'
+    );
   },
 
   deleteStudent: async (id: number): Promise<void> => {
-    try {
-      const response = await fetch(`${API_URL}/${id}`, {
-        method: 'DELETE',
-      });
-      if (!response.ok) throw new Error('Error al desactivar el alumno');
-    } catch (error) {
-      console.error(error);
-      throw error;
-    }
+    await apiFetch<null>(
+      `${API_URL}/${id}`,
+      { method: 'DELETE' },
+      'Error al desactivar el alumno'
+    );
   }
 };

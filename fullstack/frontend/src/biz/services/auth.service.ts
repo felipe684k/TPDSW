@@ -1,4 +1,5 @@
 import { API_BASE_URL } from '../config';
+import { apiFetch, setToken, clearToken } from '../apiClient';
 
 // Datos del usuario que devuelve el backend al iniciar sesión (sin la contraseña)
 export interface LoggedUser {
@@ -15,24 +16,27 @@ export interface LoggedUser {
 const API_URL = `${API_BASE_URL}/users`;
 
 export const authService = {
-  // Envía usuario y contraseña al backend. Si algo falla, lanza un Error con el mensaje para mostrar.
+  // 1. Login: manda usuario/clave, guarda el token y devuelve solo el user (Login.tsx no cambia)
   login: async (username: string, password: string): Promise<LoggedUser> => {
-    let response: Response;
-    try {
-      response = await fetch(`${API_URL}/login`, {
+    const data = await apiFetch<{ user: LoggedUser; token: string }>(
+      `${API_URL}/login`,
+      {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username, password })
-      });
-    } catch {
-      // fetch solo falla así cuando no se pudo llegar al backend
-      throw new Error('Error al conectar al servidor. Por favor verifica que el backend esté corriendo.');
-    }
+        body: JSON.stringify({ username, password }),
+      },
+      'Nombre de usuario o contraseña incorrectos.'
+    );
+    setToken(data.token);
+    return data.user;
+  },
 
-    const json = await response.json().catch(() => null);
-    if (!response.ok) {
-      throw new Error(json?.message || 'Nombre de usuario o contraseña incorrectos.');
-    }
-    return json.data;
-  }
+  // 2. Me: le pregunta al backend quién es el dueño del token actual (para cuando apretás F5)
+  me: async (): Promise<LoggedUser> => {
+    return await apiFetch<LoggedUser>(`${API_URL}/me`, {}, 'Sesión inválida');
+  },
+
+  // 3. Logout: borra el token guardado
+  logout: (): void => {
+    clearToken();
+  },
 };

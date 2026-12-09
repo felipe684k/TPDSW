@@ -14,6 +14,8 @@ import Login from './auth/Login'
 import StudentDashboard from './student/StudentDashboard'
 import ConnectionBanner from './shared/ConnectionBanner'
 import { useConnectionMonitor } from './biz/connectionStatus'
+import { authService, type LoggedUser } from './biz/services/auth.service'
+import { getToken, setOnUnauthorized } from './biz/apiClient'
 
 import { theme } from './shared/theme'
 
@@ -21,72 +23,75 @@ export default function App() {
   // Revisa cada 5 s si el backend y la base de datos responden (para detectar caídas y reconexiones)
   useConnectionMonitor()
 
-  const [isLoggedIn, setIsLoggedIn] = useState<boolean>(() => {
-    return localStorage.getItem('isLoggedIn') === 'true'
-  })
-
-  const [userRole, setUserRole] = useState<'ADMIN' | 'STUDENT'>(() => {
-    return localStorage.getItem('userRole') as any
-  })
-
-  const [userData, setUserData] = useState<any>(() => {
-    const saved = localStorage.getItem('userData')
-    return saved ? JSON.parse(saved) : null
-  })
+  const [userData, setUserData] = useState<LoggedUser | null>(null)
+  const [checkingSession, setCheckingSession] = useState<boolean>(() => Boolean(getToken()))
 
   const [activeTab, setActiveTab] = useState<SidebarTab>(() => {
     const saved = localStorage.getItem('activeTab') as SidebarTab
     return Object.values(SIDEBAR_TABS).includes(saved) ? saved : SIDEBAR_TABS.DASHBOARD
   })
 
-  useEffect(() => {
-    if (isLoggedIn) {
-      localStorage.setItem('isLoggedIn', 'true')
-      localStorage.setItem('userRole', userRole)
-      if (userData) localStorage.setItem('userData', JSON.stringify(userData))
-    } else {
-      //limpia el localStorage
-      localStorage.removeItem('isLoggedIn')
-      localStorage.removeItem('userRole')
-      localStorage.removeItem('userData')
-      localStorage.removeItem('activeTab')
-    }
-  }, [isLoggedIn, userRole, userData]) 
-  //se ejecuta cuando cambia alguno de estos estados
-  //tambien se ejecuta al comienzo pero no entra porq isLoggedIn es false
-
-  useEffect(() => {
-    localStorage.setItem('activeTab', activeTab)
-  }, [activeTab])
-
   const [isSidebarOpen, setIsSidebarOpen] = useState(false)
 
+  const handleLogout = () => {
+    authService.logout()
+    localStorage.removeItem('activeTab')
+    setUserData(null)
+  }
+
+  useEffect(() => {
+    // Si en cualquier pantalla vence el token (401), cerramos sesión solos
+    setOnUnauthorized(() => {
+      localStorage.removeItem('activeTab')
+      setUserData(null)
+    })
+
+    // Al abrir o recargar la página (F5): si hay token, validamos contra el backend
+    if (!getToken()) {
+      setCheckingSession(false)
+      return
+    }
+
+    authService.me()
+      .then((user) => setUserData(user))
+      .catch(() => {
+        authService.logout()
+        setUserData(null)
+      })
+      .finally(() => setCheckingSession(false))
+  }, [])
+
+  useEffect(() => {
+    if (userData) {
+      localStorage.setItem('activeTab', activeTab)
+    }
+  }, [activeTab, userData])
+
+  if (checkingSession) {
+    return (
+      <div className={`min-h-screen flex items-center justify-center text-white text-sm ${theme.layout.appBackground}`}>
+        Verificando sesión...
+      </div>
+    )
+  }
+
   // Solo ADMIN y STUDENT tienen pantalla; cualquier otro rol vuelve al login
-  const hasAccess = userRole === 'ADMIN' || userRole === 'STUDENT'
+  const hasAccess = userData?.role === 'ADMIN' || userData?.role === 'STUDENT'
 
-  if (!isLoggedIn || !hasAccess) {
-    //si isLoggedIn es false, le mando el formulario y la funcion onLogin
-    //y espero la respuesta
-    return <Login onLogin={(role, data) => {
-      //Login seria como una funcion en donde se le envia el parametro onLogin, 
-      // lo unico que se envia es la funcion pero no se ejecuta todavia, 
-      // la ejecuta login.tsx en caso de que inicie sesion correctamente
-
-      //asiganamos los datos recibidos a los estados que creamos
-      setUserRole(role);
-      setUserData(data);
-      setIsLoggedIn(true);
-      setActiveTab(SIDEBAR_TABS.DASHBOARD);//seteamos en el principio
+  if (!userData || !hasAccess) {
+    return <Login onLogin={(_role, data) => {
+      setUserData(data)
+      setActiveTab(SIDEBAR_TABS.DASHBOARD)
     }} />
   }
 
-  if (userRole === 'STUDENT') {
-    return <StudentDashboard userData={userData} onLogout={() => setIsLoggedIn(false)} />
+  if (userData.role === 'STUDENT') {
+    return <StudentDashboard userData={userData} onLogout={handleLogout} />
   }
 
   return (
     <div className={`flex h-screen text-slate-800 font-sans overflow-hidden ${theme.layout.appBackground}`}>
-      <Sidebar activeTab={activeTab} setActiveTab={setActiveTab} onLogout={() => setIsLoggedIn(false)} isSidebarOpen={isSidebarOpen} setIsSidebarOpen={setIsSidebarOpen} />
+      <Sidebar activeTab={activeTab} setActiveTab={setActiveTab} onLogout={handleLogout} isSidebarOpen={isSidebarOpen} setIsSidebarOpen={setIsSidebarOpen} />
 
       <main className="flex-1 flex flex-col overflow-hidden">
         <Topbar activeTab={activeTab} setIsSidebarOpen={setIsSidebarOpen} />

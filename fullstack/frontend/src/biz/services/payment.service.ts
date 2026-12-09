@@ -1,4 +1,5 @@
 import { API_BASE_URL } from '../config';
+import { apiFetch } from '../apiClient';
 
 const API_URL = `${API_BASE_URL}/payments`;
 
@@ -63,42 +64,31 @@ export interface Debtor {
 
 export const paymentService = {
   getAllPayments: async (): Promise<any[]> => {
-    const response = await fetch(API_URL);
-    if (!response.ok) throw new Error('Error al obtener los pagos');
-    const json = await response.json();
-    return json.data || [];
+    return (await apiFetch<any[]>(API_URL, {}, 'Error al obtener los pagos')) || [];
   },
 
   getStudentAccountStatus: async (idUser: number, idAcademicYear?: number): Promise<AccountStatus> => {
-    const url = idAcademicYear 
-      ? `${API_URL}/student/${idUser}?id_academic_year=${idAcademicYear}` 
+    const url = idAcademicYear
+      ? `${API_URL}/student/${idUser}?id_academic_year=${idAcademicYear}`
       : `${API_URL}/student/${idUser}`;
-    const response = await fetch(url);
-    if (!response.ok) throw new Error('Error al obtener el estado de cuenta');
-    const json = await response.json();
-    return json.data || { enrollments: [], installments: [] };
+    return (await apiFetch<AccountStatus>(url, {}, 'Error al obtener el estado de cuenta')) || {
+      enrollments: [],
+      installments: []
+    };
   },
 
   registerPayment: async (payload: RegisterPaymentPayload): Promise<any> => {
-    const response = await fetch(API_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
-    const json = await response.json().catch(() => ({}));
-    if (!response.ok) {
-      throw new Error(json.message || 'No se pudo procesar el pago.');
-    }
-    return json.data;
+    return await apiFetch<any>(
+      API_URL,
+      { method: 'POST', body: JSON.stringify(payload) },
+      'No se pudo procesar el pago.'
+    );
   },
 
   getDebtors: async (idAcademicYear?: number): Promise<Debtor[]> => {
-    const url = idAcademicYear 
-      ? `${API_URL}/debtors?id_academic_year=${idAcademicYear}` 
+    const url = idAcademicYear
+      ? `${API_URL}/debtors?id_academic_year=${idAcademicYear}`
       : `${API_URL}/debtors`;
-    const response = await fetch(url);
-    if (!response.ok) throw new Error('Error al obtener los deudores');
-    const json = await response.json();
-    return json.data || [];
+    return (await apiFetch<Debtor[]>(url, {}, 'Error al obtener los deudores')) || [];
   },
 };

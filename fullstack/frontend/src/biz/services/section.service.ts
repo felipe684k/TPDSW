@@ -1,4 +1,5 @@
 import { API_BASE_URL } from '../config';
+import { apiFetch } from '../apiClient';
 import type { Course } from './course.service';
 import type { Professor as User } from './professor.service';
 
@@ -73,47 +74,38 @@ export const sectionService = {
     }
     const qs = query.toString();
     const url = qs ? `${API_URL}?${qs}` : API_URL;
-    const res = await fetch(url);
-    const json = await res.json();
-    return json.data || [];
+    return (await apiFetch<Section[]>(url, {}, 'Error al obtener las comisiones')) || [];
   },
 
   getSectionById: async (id: number): Promise<Section> => {
-    const res = await fetch(`${API_URL}/${id}`);
-    const json = await res.json();
-    if (!res.ok || !json.success) {
-      throw new Error(json.message || 'Error al obtener el detalle de la comisión');
-    }
-    return json.data;
+    return await apiFetch<Section>(
+      `${API_URL}/${id}`,
+      {},
+      'Error al obtener el detalle de la comisión'
+    );
   },
 
   createSection: async (sectionData: any): Promise<Section> => {
-    const res = await fetch(API_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(sectionData)
-    });
-    const json = await res.json();
-    if (!json.success) throw new Error(json.message || 'Error desconocido al crear la comisión');
-    return json.data;
+    return await apiFetch<Section>(
+      API_URL,
+      { method: 'POST', body: JSON.stringify(sectionData) },
+      'Error desconocido al crear la comisión'
+    );
   },
 
   updateSection: async (id: number, sectionData: any): Promise<Section> => {
-    const res = await fetch(`${API_URL}/${id}`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(sectionData)
-    });
-    const json = await res.json();
-    if (!json.success) throw new Error(json.message || 'Error desconocido al actualizar la comisión');
-    return json.data;
+    return await apiFetch<Section>(
+      `${API_URL}/${id}`,
+      { method: 'PUT', body: JSON.stringify(sectionData) },
+      'Error desconocido al actualizar la comisión'
+    );
   },
 
   deleteSection: async (id: number): Promise<void> => {
-    const res = await fetch(`${API_URL}/${id}`, {
-      method: 'DELETE'
-    });
-    const json = await res.json();
-    if (!json.success) throw new Error(json.message);
+    await apiFetch<null>(
+      `${API_URL}/${id}`,
+      { method: 'DELETE' },
+      'Error al eliminar la comisión'
+    );
   }
 };

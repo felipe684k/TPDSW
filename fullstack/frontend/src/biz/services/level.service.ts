@@ -1,4 +1,5 @@
 import { API_BASE_URL } from '../config';
+import { apiFetch } from '../apiClient';
 
 export interface Level {
   level_code?: number;
@@ -31,46 +32,22 @@ export function sortLevelsByProgression(levels: Level[]): Level[] {
 
 export const levelService = {
   getLevels: async (): Promise<Level[]> => {
-    try {
-      const response = await fetch(API_URL);
-      if (!response.ok) throw new Error('Error al obtener los niveles');
-      const json = await response.json();
-      return json.data || [];
-    } catch (error) {
-      console.error(error);
-      throw error;
-    }
+    return (await apiFetch<Level[]>(API_URL, {}, 'Error al obtener los niveles')) || [];
   },
-  
+
   createLevel: async (data: Omit<Level, 'level_code'>): Promise<Level> => {
-    try {
-      const response = await fetch(API_URL, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(data),
-      });
-      if (!response.ok) throw new Error('Error al crear el nivel');
-      const json = await response.json();
-      return json.data;
-    } catch (error) {
-      console.error(error);
-      throw error;
-    }
+    return await apiFetch<Level>(
+      API_URL,
+      { method: 'POST', body: JSON.stringify(data) },
+      'Error al crear el nivel'
+    );
   },
-  
+
   updateLevel: async (id: number, data: Partial<Level>): Promise<Level> => {
-    try {
-      const response = await fetch(`${API_URL}/${id}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(data),
-      });
-      if (!response.ok) throw new Error('Error al actualizar el nivel');
-      const json = await response.json();
-      return json.data;
-    } catch (error) {
-      console.error(error);
-      throw error;
-    }
+    return await apiFetch<Level>(
+      `${API_URL}/${id}`,
+      { method: 'PUT', body: JSON.stringify(data) },
+      'Error al actualizar el nivel'
+    );
   }
 };
