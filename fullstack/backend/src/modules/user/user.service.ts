@@ -144,7 +144,7 @@ export class UserService {
             SELECT level_code 
             FROM user_level 
             WHERE user_level.id_user = User.id 
-            ORDER BY start_date DESC, level_code DESC
+            ORDER BY level_code DESC, start_date DESC
             LIMIT 1
           ) = ${sequelize.escape(level as string)}`)
         ]
@@ -322,14 +322,15 @@ export class UserService {
       throw new UserError('No se encontró un alumno con ID: ' + id, 404);
     }
 
-    // Nivel actual: el más reciente del historial (y si hay dos de la misma fecha, el más avanzado)
+    // Nivel actual: el más avanzado del historial (level_code DESC), usando fecha como desempate
     const plain = typeof foundUser.toJSON === 'function' ? foundUser.toJSON() : foundUser;
     if (Array.isArray(plain.levels) && plain.levels.length > 0) {
       const sortedLevels = [...plain.levels].sort((a: any, b: any) => {
+        const levelDiff = Number(b.level_code) - Number(a.level_code);
+        if (levelDiff !== 0) return levelDiff;
         const dateA = a.UserLevel?.start_date ? new Date(a.UserLevel.start_date).getTime() : 0;
         const dateB = b.UserLevel?.start_date ? new Date(b.UserLevel.start_date).getTime() : 0;
-        if (dateB !== dateA) return dateB - dateA;
-        return Number(b.level_code) - Number(a.level_code);
+        return dateB - dateA;
       });
       plain.current_level = sortedLevels[0];
       plain.level_code = String(sortedLevels[0].level_code);
@@ -360,8 +361,8 @@ export class UserService {
     const currentLevels: any[] = await UserLevel.findAll({
       where: { id_user },
       order: [
-        ['start_date', 'DESC'],
-        ['level_code', 'DESC']
+        ['level_code', 'DESC'],
+        ['start_date', 'DESC']
       ],
       transaction
     });
@@ -397,21 +398,11 @@ export class UserService {
     }
 
     // Se agrega el nivel si no lo tenía (conservando la fecha original si ya existía en su historial)
-    const [levelEntry, created] = await UserLevel.findOrCreate({
+    await UserLevel.findOrCreate({
       where: { id_user, level_code: targetCode },
       defaults: { start_date: todayLocalDate() },
       transaction
     });
-
-    // Si ya tenía ese nivel pero quedó algún nivel inferior con fecha posterior, actualizamos su fecha para que sea el actual
-    if (!created) {
-      const remainingLowerWithNewerDate = currentLevels.some(
-        l => Number(l.level_code) < targetCode && String(l.start_date) > String(levelEntry.getDataValue('start_date'))
-      );
-      if (remainingLowerWithNewerDate) {
-        await levelEntry.update({ start_date: todayLocalDate() }, { transaction });
-      }
-    }
   }
 
   /**

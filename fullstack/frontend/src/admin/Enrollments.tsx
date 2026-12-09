@@ -84,7 +84,7 @@ export default function Enrollments() {
 
     const normalized = normalizeStatus(enrollment.status);
     setFormData({
-      status: normalized === 'Dado de Baja' ? 'Activo' : normalized,
+      status: normalized,
       final_grade: enrollment.final_grade != null ? String(enrollment.final_grade) : '',
       attendance_percentage: enrollment.attendance_percentage != null ? String(enrollment.attendance_percentage) : ''
     });
@@ -510,6 +510,7 @@ export default function Enrollments() {
             >
               <option value="Activo">Activo</option>
               <option value="Pendiente">Pendiente</option>
+              <option value="Dado de Baja">Dado de Baja</option>
             </select>
           </div>
         </form>

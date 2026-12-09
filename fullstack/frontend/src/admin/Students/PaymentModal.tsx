@@ -47,6 +47,7 @@ export default function PaymentModal({ isOpen, onClose, studentId }: PaymentModa
   const [paymentMethod, setPaymentMethod] = useState('Efectivo')
   const [payAmount, setPayAmount] = useState<number | ''>('')
   const [loading, setLoading] = useState<boolean>(false)
+  const [isSubmitting, setIsSubmitting] = useState<boolean>(false)
   const [loadError, setLoadError] = useState<string | null>(null)
 
   const loadAccountStatus = async (id: number, academicYearId?: number | '') => {
@@ -177,7 +178,7 @@ export default function PaymentModal({ isOpen, onClose, studentId }: PaymentModa
 
   const handleProcessPayment = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!paymentModal) return
+    if (!paymentModal || isSubmitting) return
     if (!paymentMethod) {
       alert('Por favor seleccioná un método de pago.')
       return
@@ -213,17 +214,19 @@ export default function PaymentModal({ isOpen, onClose, studentId }: PaymentModa
     }
 
     try {
+      setIsSubmitting(true)
       await paymentService.registerPayment(payload)
       if (selectedStudent) {
         await loadAccountStatus(selectedStudent, selectedAcademicYearId)
       }
+      setPaymentModal(null)
     } catch (err) {
       console.warn('Error al registrar el pago:', err)
       const msg = err instanceof Error ? err.message : 'Ocurrió un error al procesar el pago.'
       alert(msg)
+    } finally {
+      setIsSubmitting(false)
     }
-
-    setPaymentModal(null)
   }
 
   const currentStudent = studentsList.find(a => a.id === selectedStudent)
@@ -506,7 +509,7 @@ export default function PaymentModal({ isOpen, onClose, studentId }: PaymentModa
           <div className="bg-white rounded-xl shadow-xl w-full max-w-sm border border-slate-200">
             <div className="p-4 border-b border-slate-200 flex justify-between items-center">
               <h2 className="text-sm font-bold text-slate-700">Registrar Pago de Cuota</h2>
-              <button onClick={() => setPaymentModal(null)} className="text-slate-500 hover:text-slate-700 text-xs">✕</button>
+              <button type="button" disabled={isSubmitting} onClick={() => setPaymentModal(null)} className="text-slate-500 hover:text-slate-700 text-xs disabled:opacity-50">✕</button>
             </div>
             
             <form onSubmit={handleProcessPayment} className="p-5 space-y-4">
@@ -574,16 +577,17 @@ export default function PaymentModal({ isOpen, onClose, studentId }: PaymentModa
               
               <div className="pt-4 flex gap-2">
                 <button 
-                  type="button" onClick={() => setPaymentModal(null)}
-                  className="flex-1 py-2 border border-slate-200 bg-white hover:bg-slate-50 text-slate-500 rounded text-xs font-medium transition-colors cursor-pointer"
+                  type="button" disabled={isSubmitting} onClick={() => setPaymentModal(null)}
+                  className="flex-1 py-2 border border-slate-200 bg-white hover:bg-slate-50 text-slate-500 rounded text-xs font-medium transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   Cancelar
                 </button>
                 <button 
                   type="submit"
-                  className="flex-1 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded text-xs font-semibold shadow-sm transition-colors cursor-pointer"
+                  disabled={isSubmitting}
+                  className="flex-1 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded text-xs font-semibold shadow-sm transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                 >
-                  Confirmar Cobro {payAmount ? `(${formatMoney(Number(payAmount))})` : ''}
+                  {isSubmitting ? 'Procesando...' : `Confirmar Cobro ${payAmount ? `(${formatMoney(Number(payAmount))})` : ''}`}
                 </button>
               </div>
             </form>

@@ -1,7 +1,7 @@
 import { AppError } from '../../errors/AppError.js';
 import { Op } from 'sequelize';
 import { ENROLLMENT_STATUS, INSTALLMENT_STATUS, REGISTRATION_INSTALLMENT } from '../../constants.js';
-import { Payment, Enrollment, User, Section, Course, TuitionFee, AcademicYear, Classroom, Schedule } from '../../models/index.js';
+import { sequelize, Payment, Enrollment, User, Section, Course, TuitionFee, AcademicYear, Classroom, Schedule } from '../../models/index.js';
 import { todayLocalDate, toArgentinaDateString, currentArgentinaYearMonth } from '../../utils/date.js';
 import { formatMoney } from '../../utils/money.js';
 
@@ -416,11 +416,29 @@ export class PaymentService {
       throw new PaymentError('Se requiere una inscripción válida para registrar un pago.', 400);
     }
 
-    const existingEnrollment: any = await Enrollment.findByPk(numEnrollmentId, {
-      include: [
-        {
-          model: Section,
-          as: 'section',
+    const payAmount = Number(amount);
+    if (!installment_month || !Number.isFinite(payAmount) || payAmount <= 0) {
+      throw new PaymentError('Monto y mes de cuota válidos son requeridos.', 400);
+    }
+
+    // Transacción + bloqueo pesimista sobre la inscripción para evitar doble cobro y sobrepagos concurrentes
+    const t = await sequelize.transaction();
+    try {
+      const existingEnrollment: any = await Enrollment.findByPk(numEnrollmentId, {
+        transaction: t,
+        lock: t.LOCK.UPDATE
+      });
+
+      if (!existingEnrollment) {
+        throw new PaymentError('No se encontró la inscripción especificada en la base de datos.', 404);
+      }
+
+      if (existingEnrollment.status === ENROLLMENT_STATUS.DROPPED) {
+        throw new PaymentError('No se pueden registrar pagos de una inscripción dada de baja.', 400);
+      }
+
+      const [section, enrollmentPayments]: any = await Promise.all([
+        Section.findByPk(existingEnrollment.id_section, {
           include: [
             {
               model: Course,
@@ -431,113 +449,105 @@ export class PaymentService {
               model: AcademicYear,
               as: 'academic_year'
             }
-          ]
-        },
-        {
-          model: Payment,
-          as: 'payments'
+          ],
+          transaction: t
+        }),
+        Payment.findAll({
+          where: { id_enrollment: numEnrollmentId },
+          transaction: t
+        })
+      ]);
+
+      const course = section?.course;
+
+      // Qué se está pagando: la matrícula o una cuota mensual. Se define el nombre con que se guarda,
+      // el monto total a cobrar y los pagos previos de ese mismo concepto.
+      let installmentName: string;
+      let installmentLabel: string;
+      let baseAmount: number;
+      let previousPayments: any[];
+
+      if (isRegistrationInstallment(String(installment_month))) {
+        baseAmount = getRegistrationFee(course);
+        if (baseAmount <= 0) {
+          throw new PaymentError('El curso de esta inscripción no cobra matrícula.', 400);
         }
-      ]
-    });
-
-    if (!existingEnrollment) {
-      throw new PaymentError('No se encontró la inscripción especificada en la base de datos.', 404);
-    }
-
-    const payAmount = Number(amount);
-    if (!installment_month || isNaN(payAmount) || payAmount <= 0) {
-      throw new PaymentError('Monto y mes de cuota válidos son requeridos.', 400);
-    }
-
-    if (existingEnrollment.status === ENROLLMENT_STATUS.DROPPED) {
-      throw new PaymentError('No se pueden registrar pagos de una inscripción dada de baja.', 400);
-    }
-
-    const course = existingEnrollment.section?.course;
-    const enrollmentPayments: any[] = existingEnrollment.payments || [];
-
-    // Qué se está pagando: la matrícula o una cuota mensual. Se define el nombre con que se guarda,
-    // el monto total a cobrar y los pagos previos de ese mismo concepto.
-    let installmentName: string;
-    let installmentLabel: string;
-    let baseAmount: number;
-    let previousPayments: any[];
-
-    if (isRegistrationInstallment(String(installment_month))) {
-      baseAmount = getRegistrationFee(course);
-      if (baseAmount <= 0) {
-        throw new PaymentError('El curso de esta inscripción no cobra matrícula.', 400);
+        installmentName = REGISTRATION_INSTALLMENT;
+        installmentLabel = 'La matrícula';
+        previousPayments = enrollmentPayments.filter((p: any) => isRegistrationInstallment(p.installment_month));
+      } else {
+        // Solo se cobran los meses comprendidos en el ciclo lectivo. Se aceptan cuotas adelantadas.
+        const ay = section?.academic_year;
+        const cycleMonths = getAcademicYearMonths(ay);
+        const month = cycleMonths.find(m => matchesMonth(String(installment_month).trim(), m));
+        if (!month) {
+          const firstCycleName = cycleMonths[0]?.name || 'Marzo';
+          const lastCycleName = cycleMonths[cycleMonths.length - 1]?.name || 'Diciembre';
+          throw new PaymentError(
+            `"${installment_month}" no es un mes de cuota válido para este ciclo lectivo (${firstCycleName} a ${lastCycleName}).`,
+            400
+          );
+        }
+        const ayYear = getAcademicYearNumber(ay);
+        const firstBillableMonth = getFirstBillableMonth(ayYear, toLocalDateString(existingEnrollment.enrollment_date), cycleMonths);
+        if (month.monthNum < firstBillableMonth) {
+          const firstName = cycleMonths.find(m => m.monthNum === firstBillableMonth)?.name;
+          throw new PaymentError(
+            firstName
+              ? `El alumno se inscribió en ${firstName}: no se cobran cuotas anteriores a ese mes.`
+              : 'Esta inscripción no tiene cuotas mensuales a cobrar en este ciclo lectivo.',
+            400
+          );
+        }
+        baseAmount = getMonthlyFee(course, ayYear, month.monthNum);
+        installmentName = month.name; // siempre se guarda en español
+        installmentLabel = `La cuota de ${month.name}`;
+        // Pagos previos de ese mes, sin importar cómo se haya escrito el nombre (ej. "March" = "Marzo")
+        previousPayments = enrollmentPayments.filter((p: any) => matchesMonth(p.installment_month, month));
       }
-      installmentName = REGISTRATION_INSTALLMENT;
-      installmentLabel = 'La matrícula';
-      previousPayments = enrollmentPayments.filter(p => isRegistrationInstallment(p.installment_month));
-    } else {
-      // Solo se cobran los meses comprendidos en el ciclo lectivo. Se aceptan cuotas adelantadas.
-      const ay = existingEnrollment.section?.academic_year;
-      const cycleMonths = getAcademicYearMonths(ay);
-      const month = cycleMonths.find(m => matchesMonth(String(installment_month).trim(), m));
-      if (!month) {
-        const firstCycleName = cycleMonths[0]?.name || 'Marzo';
-        const lastCycleName = cycleMonths[cycleMonths.length - 1]?.name || 'Diciembre';
-        throw new PaymentError(
-          `"${installment_month}" no es un mes de cuota válido para este ciclo lectivo (${firstCycleName} a ${lastCycleName}).`,
-          400
-        );
+
+      // Cuánto se pagó antes y cuánto falta: no se puede pagar algo saldado ni pagar de más
+      const alreadyPaid = sumPaid(previousPayments);
+      const remainingBefore = Math.max(0, baseAmount - alreadyPaid);
+
+      if (remainingBefore <= 0) {
+        throw new PaymentError(`${installmentLabel} ya se encuentra totalmente saldada.`, 400);
       }
-      const ayYear = getAcademicYearNumber(ay);
-      const firstBillableMonth = getFirstBillableMonth(ayYear, toLocalDateString(existingEnrollment.enrollment_date), cycleMonths);
-      if (month.monthNum < firstBillableMonth) {
-        const firstName = cycleMonths.find(m => m.monthNum === firstBillableMonth)?.name;
-        throw new PaymentError(
-          firstName
-            ? `El alumno se inscribió en ${firstName}: no se cobran cuotas anteriores a ese mes.`
-            : 'Esta inscripción no tiene cuotas mensuales a cobrar en este ciclo lectivo.',
-          400
-        );
+
+      if (payAmount > remainingBefore) {
+        throw new PaymentError(`El monto a pagar (${formatMoney(payAmount)}) supera el saldo pendiente (${formatMoney(remainingBefore)}).`, 400);
       }
-      baseAmount = getMonthlyFee(course, ayYear, month.monthNum);
-      installmentName = month.name; // siempre se guarda en español
-      installmentLabel = `La cuota de ${month.name}`;
-      // Pagos previos de ese mes, sin importar cómo se haya escrito el nombre (ej. "March" = "Marzo")
-      previousPayments = enrollmentPayments.filter(p => matchesMonth(p.installment_month, month));
+
+      const actualDate = payment_date || todayLocalDate();
+      const newTotalPaid = alreadyPaid + payAmount;
+      const newStatus = newTotalPaid >= baseAmount ? 'Pagado' : 'Parcial';
+
+      const newPayment = await Payment.create({
+        id_enrollment: numEnrollmentId,
+        payment_date: actualDate,
+        amount: payAmount,
+        surcharge: 0,
+        discount: 0,
+        status: newStatus,
+        installment_month: installmentName,
+        payment_method: payment_method || 'Efectivo'
+      }, { transaction: t });
+
+      await t.commit();
+
+      const message = newStatus === 'Pagado'
+        ? (installmentName === REGISTRATION_INSTALLMENT ? 'Matrícula saldada exitosamente' : 'Cuota saldada exitosamente')
+        : `Pago parcial de ${formatMoney(payAmount)} registrado. Saldo pendiente: ${formatMoney(baseAmount - newTotalPaid)}`;
+
+      return {
+        payment: newPayment,
+        message,
+        status: newStatus
+      };
+    } catch (error) {
+      await t.rollback();
+      throw error;
     }
-
-    // Cuánto se pagó antes y cuánto falta: no se puede pagar algo saldado ni pagar de más
-    const alreadyPaid = sumPaid(previousPayments);
-    const remainingBefore = Math.max(0, baseAmount - alreadyPaid);
-
-    if (remainingBefore <= 0) {
-      throw new PaymentError(`${installmentLabel} ya se encuentra totalmente saldada.`, 400);
-    }
-
-    if (payAmount > remainingBefore) {
-      throw new PaymentError(`El monto a pagar (${formatMoney(payAmount)}) supera el saldo pendiente (${formatMoney(remainingBefore)}).`, 400);
-    }
-
-    const actualDate = payment_date || todayLocalDate();
-    const newTotalPaid = alreadyPaid + payAmount;
-    const newStatus = newTotalPaid >= baseAmount ? 'Pagado' : 'Parcial';
-
-    const newPayment = await Payment.create({
-      id_enrollment: numEnrollmentId,
-      payment_date: actualDate,
-      amount: payAmount,
-      surcharge: 0,
-      discount: 0,
-      status: newStatus,
-      installment_month: installmentName,
-      payment_method: payment_method || 'Efectivo'
-    });
-
-    const message = newStatus === 'Pagado'
-      ? (installmentName === REGISTRATION_INSTALLMENT ? 'Matrícula saldada exitosamente' : 'Cuota saldada exitosamente')
-      : `Pago parcial de ${formatMoney(payAmount)} registrado. Saldo pendiente: ${formatMoney(baseAmount - newTotalPaid)}`;
-
-    return {
-      payment: newPayment,
-      message,
-      status: newStatus
-    };
   }
 
   /**

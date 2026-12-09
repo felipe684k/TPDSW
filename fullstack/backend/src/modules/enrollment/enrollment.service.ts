@@ -1,7 +1,8 @@
 import { AppError } from '../../errors/AppError.js';
-import { Op } from 'sequelize';
+import { Op, type Transaction } from 'sequelize';
 import { sequelize } from '../../config/database.js';
 import { Enrollment, User, Section, Course, Level, UserLevel, Classroom, AcademicYear, CURRENT_LEVEL_ORDER } from '../../models/index.js';
+import { ENROLLMENT_STATUS } from '../../constants.js';
 import { todayLocalDate } from '../../utils/date.js';
 
 /**
@@ -85,16 +86,17 @@ export class EnrollmentService {
       ]
     });
 
-    // A cada alumno se le agrega current_level: su nivel actual, que es el más reciente del
-    // historial (y si hay dos de la misma fecha, el más avanzado)
+    // A cada alumno se le agrega current_level: su nivel actual, que es el más avanzado del
+    // historial (level_code DESC), usando fecha como desempate
     return enrollments.map((e: any) => {
       const plain = typeof e.toJSON === 'function' ? e.toJSON() : e;
       if (plain.user && Array.isArray(plain.user.levels) && plain.user.levels.length > 0) {
         const sortedLevels = [...plain.user.levels].sort((a: any, b: any) => {
+          const levelDiff = Number(b.level_code) - Number(a.level_code);
+          if (levelDiff !== 0) return levelDiff;
           const dateA = a.UserLevel?.start_date ? new Date(a.UserLevel.start_date).getTime() : 0;
           const dateB = b.UserLevel?.start_date ? new Date(b.UserLevel.start_date).getTime() : 0;
-          if (dateB !== dateA) return dateB - dateA;
-          return Number(b.level_code) - Number(a.level_code);
+          return dateB - dateA;
         });
         plain.user.current_level = sortedLevels[0];
       } else if (plain.user) {
@@ -113,14 +115,16 @@ export class EnrollmentService {
    *   - Con el último nivel (C2) → a ninguno (allowedLevel = null).
    * Devuelve también el nivel actual, para armar el mensaje de error.
    */
-  async getAllowedLevelForStudent(id_user: number) {
-    const allLevels: any[] = await Level.findAll();
+  async getAllowedLevelForStudent(id_user: number, transaction?: Transaction) {
+    const txOpt = transaction ? { transaction } : {};
+    const allLevels: any[] = await Level.findAll(txOpt);
     if (allLevels.length === 0) return { currentLevel: null, allowedLevel: null };
 
     // Se trae al alumno con sus niveles ordenados: el primero de la lista es el nivel actual
     const userWithLevels: any = await User.findByPk(id_user, {
       include: [{ model: Level, as: 'levels' }],
-      order: CURRENT_LEVEL_ORDER
+      order: CURRENT_LEVEL_ORDER,
+      ...txOpt
     });
 
     const currentLevel = userWithLevels?.levels?.length > 0 ? userWithLevels.levels[0] : null;
@@ -160,77 +164,98 @@ export class EnrollmentService {
       throw new EnrollmentError('Faltan campos obligatorios', 400);
     }
 
-    const student: any = await User.findOne({
-      where: { id: data.id_user, role: 'STUDENT', active: true }
-    });
-    if (!student) {
-      throw new EnrollmentError('El alumno seleccionado no existe o no se encuentra activo.', 404);
-    }
+    // Transacción + bloqueo pesimista sobre la comisión para evitar exceso de cupo e inscripciones duplicadas
+    const t = await sequelize.transaction();
+    try {
+      const section: any = await Section.findByPk(data.id_section, {
+        transaction: t,
+        lock: t.LOCK.UPDATE
+      });
 
-    const section: any = await Section.findByPk(data.id_section, {
-      include: [
-        { model: Course, as: 'course', include: [{ model: Level, as: 'level' }] },
-        { model: Classroom, as: 'classroom' }
-      ]
-    });
+      if (!section) {
+        throw new EnrollmentError('La comisión o el curso seleccionado no existe.', 404);
+      }
 
-    if (!section || !section.course) {
-      throw new EnrollmentError('La comisión o el curso seleccionado no existe.', 404);
-    }
+      const [course, classroom]: any = await Promise.all([
+        Course.findByPk(section.id_course, {
+          include: [{ model: Level, as: 'level' }],
+          transaction: t
+        }),
+        Classroom.findByPk(section.id_classroom, { transaction: t })
+      ]);
 
-    if (!section.course.active) {
-      throw new EnrollmentError('No se puede inscribir a una comisión cuyo curso se encuentra inactivo.', 400);
-    }
+      if (!course) {
+        throw new EnrollmentError('La comisión o el curso seleccionado no existe.', 404);
+      }
 
-    // Un alumno no puede inscribirse dos veces en la misma comisión (salvo que se haya dado de baja)
-    const alreadyEnrolled = await Enrollment.findOne({
-      where: {
+      if (!course.active) {
+        throw new EnrollmentError('No se puede inscribir a una comisión cuyo curso se encuentra inactivo.', 400);
+      }
+
+      const student: any = await User.findOne({
+        where: { id: data.id_user, role: 'STUDENT', active: true },
+        transaction: t
+      });
+      if (!student) {
+        throw new EnrollmentError('El alumno seleccionado no existe o no se encuentra activo.', 404);
+      }
+
+      // Un alumno no puede inscribirse dos veces en la misma comisión (salvo que se haya dado de baja)
+      const alreadyEnrolled = await Enrollment.findOne({
+        where: {
+          id_user: data.id_user,
+          id_section: data.id_section,
+          status: { [Op.ne]: ENROLLMENT_STATUS.DROPPED }
+        },
+        transaction: t
+      });
+      if (alreadyEnrolled) {
+        throw new EnrollmentError('El alumno ya está inscripto en esta comisión.', 409);
+      }
+
+      // Cupo: no puede haber más inscriptos vigentes que la capacidad del aula
+      const capacity = Number(classroom?.capacity);
+      if (capacity > 0) {
+        const enrolledCount = await Enrollment.count({
+          where: { id_section: data.id_section, status: { [Op.ne]: ENROLLMENT_STATUS.DROPPED } },
+          transaction: t
+        });
+        if (enrolledCount >= capacity) {
+          throw new EnrollmentError(`La comisión no tiene cupo disponible: el aula "${classroom.name}" tiene capacidad para ${capacity} alumnos.`, 409);
+        }
+      }
+
+      // Correlatividad: el curso tiene que ser del nivel que le corresponde al alumno
+      const { currentLevel, allowedLevel } = await this.getAllowedLevelForStudent(Number(data.id_user), t);
+
+      if (!allowedLevel) {
+        throw new EnrollmentError(
+          `El alumno ya posee el nivel máximo (${currentLevel?.name || 'C2'}) y no tiene un nivel siguiente para cursar.`
+        );
+      }
+
+      if (Number(course.level_code) !== Number(allowedLevel.level_code)) {
+        const currentDesc = currentLevel ? `tiene aprobado ${currentLevel.name}` : 'no tiene nivel previo';
+        throw new EnrollmentError(
+          `El alumno ${currentDesc}, por lo que solo puede inscribirse a cursos de nivel "${allowedLevel.name}" (el curso "${course.course_name}" es de nivel "${course.level?.name || course.level_code}").`
+        );
+      }
+
+      const newEnrollment: any = await Enrollment.create({
+        enrollment_date: data.enrollment_date || new Date(),
+        final_grade: null,
+        attendance_percentage: null,
         id_user: data.id_user,
         id_section: data.id_section,
-        status: { [Op.ne]: 'Dado de Baja' }
-      }
-    });
-    if (alreadyEnrolled) {
-      throw new EnrollmentError('El alumno ya está inscripto en esta comisión.', 409);
+        status: ENROLLMENT_STATUS.ACTIVE
+      }, { transaction: t });
+
+      await t.commit();
+      return newEnrollment;
+    } catch (error) {
+      await t.rollback();
+      throw error;
     }
-
-    // Cupo: no puede haber más inscriptos vigentes que la capacidad del aula
-    const capacity = Number(section.classroom?.capacity);
-    if (capacity > 0) {
-      const enrolledCount = await Enrollment.count({
-        where: { id_section: data.id_section, status: { [Op.ne]: 'Dado de Baja' } }
-      });
-      if (enrolledCount >= capacity) {
-        throw new EnrollmentError(`La comisión no tiene cupo disponible: el aula "${section.classroom.name}" tiene capacidad para ${capacity} alumnos.`, 409);
-      }
-    }
-
-    // Correlatividad: el curso tiene que ser del nivel que le corresponde al alumno
-    const { currentLevel, allowedLevel } = await this.getAllowedLevelForStudent(Number(data.id_user));
-
-    if (!allowedLevel) {
-      throw new EnrollmentError(
-        `El alumno ya posee el nivel máximo (${currentLevel?.name || 'C2'}) y no tiene un nivel siguiente para cursar.`
-      );
-    }
-
-    if (Number(section.course.level_code) !== Number(allowedLevel.level_code)) {
-      const currentDesc = currentLevel ? `tiene aprobado ${currentLevel.name}` : 'no tiene nivel previo';
-      throw new EnrollmentError(
-        `El alumno ${currentDesc}, por lo que solo puede inscribirse a cursos de nivel "${allowedLevel.name}" (el curso "${section.course.course_name}" es de nivel "${section.course.level?.name || section.course.level_code}").`
-      );
-    }
-
-    const newEnrollment: any = await Enrollment.create({
-      enrollment_date: data.enrollment_date || new Date(),
-      final_grade: data.final_grade,
-      attendance_percentage: data.attendance_percentage,
-      id_user: data.id_user,
-      id_section: data.id_section,
-      status: 'Activo'
-    });
-
-    return newEnrollment;
   }
 
   // ─── CASO DE USO 3: EVALUAR CURSADA Y PROMOVER DE NIVEL ───
@@ -245,21 +270,7 @@ export class EnrollmentService {
     attendance_percentage?: any;
     status?: any;
   }) {
-    const existingEnrollment: any = await Enrollment.findOne({
-      where: { id_enrollment: id },
-      include: [
-        {
-          model: Section,
-          as: 'section',
-          include: [{ model: Course, as: 'course' }]
-        }
-      ]
-    });
-    if (!existingEnrollment) {
-      throw new EnrollmentError('Inscripción no encontrada', 404);
-    }
-
-    // Nota (0 a 10) y asistencia (0 a 100): vacías se permiten, fuera de rango no
+    // Nota (0 a 10), asistencia (0 a 100) y estado: se validan antes de abrir la transacción
     const isOutOfRange = (value: any, max: number) =>
       value !== undefined && value !== null && value !== '' &&
       (!Number.isFinite(Number(value)) || Number(value) < 0 || Number(value) > max);
@@ -270,32 +281,109 @@ export class EnrollmentService {
       throw new EnrollmentError('El porcentaje de asistencia debe ser un número entre 0 y 100', 400);
     }
 
-    // Nota previa y nota nueva como número (null si está vacía)
-    const previousGrade = existingEnrollment.final_grade !== undefined && existingEnrollment.final_grade !== null && existingEnrollment.final_grade !== ''
-      ? Number(existingEnrollment.final_grade)
-      : null;
-    const grade = data.final_grade !== undefined
-      ? (data.final_grade !== null && data.final_grade !== '' ? Number(data.final_grade) : null)
-      : previousGrade;
-    const attendance = data.attendance_percentage !== undefined
-      ? (data.attendance_percentage !== null && data.attendance_percentage !== '' ? Number(data.attendance_percentage) : null)
-      : existingEnrollment.attendance_percentage;
-    const nextStatus = data.status !== undefined ? data.status : existingEnrollment.status;
+    const validStatuses: string[] = Object.values(ENROLLMENT_STATUS);
+    if (data.status !== undefined && !validStatuses.includes(String(data.status))) {
+      throw new EnrollmentError('El estado de inscripción indicado no es válido', 400);
+    }
 
-    const courseLevelCode = existingEnrollment.section?.course?.level_code;
-
-    // Nota y sincronización de nivel se guardan juntas en una transacción
+    // Lectura bloqueada, actualización de nota/estado y sincronización de nivel en una misma transacción
     const t = await sequelize.transaction();
     try {
-      await Enrollment.update({
+      const existingEnrollment: any = await Enrollment.findByPk(id, {
+        transaction: t,
+        lock: t.LOCK.UPDATE
+      });
+      if (!existingEnrollment) {
+        throw new EnrollmentError('Inscripción no encontrada', 404);
+      }
+
+      // Nota previa y nota nueva como número (null si está vacía)
+      const previousGrade = existingEnrollment.final_grade !== undefined && existingEnrollment.final_grade !== null && existingEnrollment.final_grade !== ''
+        ? Number(existingEnrollment.final_grade)
+        : null;
+      const grade = data.final_grade !== undefined
+        ? (data.final_grade !== null && data.final_grade !== '' ? Number(data.final_grade) : null)
+        : previousGrade;
+      const attendance = data.attendance_percentage !== undefined
+        ? (data.attendance_percentage !== null && data.attendance_percentage !== '' ? Number(data.attendance_percentage) : null)
+        : existingEnrollment.attendance_percentage;
+      const nextStatus = data.status !== undefined ? data.status : existingEnrollment.status;
+
+      const isDroppedNow = nextStatus === ENROLLMENT_STATUS.DROPPED;
+      const isReactivating =
+        existingEnrollment.status === ENROLLMENT_STATUS.DROPPED &&
+        !isDroppedNow;
+
+      // Si se reactiva una inscripción dada de baja, trabamos la comisión y revalidamos alumno, curso, duplicidad y cupo
+      const section: any = await Section.findByPk(existingEnrollment.id_section, {
+        transaction: t,
+        ...(isReactivating ? { lock: t.LOCK.UPDATE } : {})
+      });
+      const course: any = section ? await Course.findByPk(section.id_course, { transaction: t }) : null;
+
+      if (isReactivating) {
+        if (!section) {
+          throw new EnrollmentError('La comisión asociada no existe.', 404);
+        }
+
+        const [student, classroom]: any = await Promise.all([
+          User.findOne({
+            where: { id: existingEnrollment.id_user, role: 'STUDENT', active: true },
+            transaction: t
+          }),
+          Classroom.findByPk(section.id_classroom, { transaction: t })
+        ]);
+
+        if (!student) {
+          throw new EnrollmentError('No se puede reactivar la inscripción porque el alumno no se encuentra activo.', 400);
+        }
+        if (!course || !course.active) {
+          throw new EnrollmentError('No se puede reactivar la inscripción porque el curso se encuentra inactivo.', 400);
+        }
+
+        const duplicateActive = await Enrollment.findOne({
+          where: {
+            id_user: existingEnrollment.id_user,
+            id_section: existingEnrollment.id_section,
+            id_enrollment: { [Op.ne]: id },
+            status: { [Op.ne]: ENROLLMENT_STATUS.DROPPED }
+          },
+          transaction: t
+        });
+        if (duplicateActive) {
+          throw new EnrollmentError('El alumno ya tiene otra inscripción vigente en esta comisión.', 409);
+        }
+
+        const capacity = Number(classroom?.capacity);
+        if (capacity > 0) {
+          const enrolledCount = await Enrollment.count({
+            where: {
+              id_section: existingEnrollment.id_section,
+              status: { [Op.ne]: ENROLLMENT_STATUS.DROPPED }
+            },
+            transaction: t
+          });
+          if (enrolledCount >= capacity) {
+            throw new EnrollmentError(
+              `No se puede reactivar la inscripción: el aula "${classroom.name}" alcanzó su capacidad máxima de ${capacity} alumnos.`,
+              409
+            );
+          }
+        }
+      }
+
+      await existingEnrollment.update({
         final_grade: grade,
         attendance_percentage: attendance,
         status: nextStatus,
-      }, { where: { id_enrollment: id }, transaction: t });
+      }, { transaction: t });
 
+      const courseLevelCode = course?.level_code;
       if (courseLevelCode) {
         const levelNum = Number(courseLevelCode);
-        if (grade !== null && !isNaN(grade) && grade >= 7) {
+        const isApprovedNow = !isDroppedNow && grade !== null && !isNaN(grade) && grade >= 7;
+
+        if (isApprovedNow) {
           // Se agrega el nivel aprobado al historial del alumno sin borrar los anteriores.
           // Si ya lo tenía (por ejemplo, se volvió a cargar la nota), se deja la fecha original.
           await UserLevel.findOrCreate({
@@ -304,12 +392,13 @@ export class EnrollmentService {
             transaction: t
           });
         } else if (previousGrade !== null && !isNaN(previousGrade) && previousGrade >= 7) {
-          // Si antes tenía nota >= 7 y se rectificó a < 7 (o null), verificamos si tiene otra cursada
-          // aprobada de ese mismo nivel; si no tiene ninguna, se revierte el nivel otorgado.
+          // Si antes tenía nota >= 7 y se rectificó a < 7 (o null o baja), verificamos si tiene otra cursada
+          // vigente aprobada de ese mismo nivel; si no tiene ninguna, se revierte el nivel otorgado.
           const otherApprovedSameLevel = await Enrollment.count({
             where: {
               id_user: existingEnrollment.id_user,
               id_enrollment: { [Op.ne]: id },
+              status: { [Op.ne]: ENROLLMENT_STATUS.DROPPED },
               final_grade: { [Op.gte]: 7 }
             },
             include: [
@@ -340,12 +429,11 @@ export class EnrollmentService {
       }
 
       await t.commit();
+      return existingEnrollment;
     } catch (error) {
       await t.rollback();
       throw error;
     }
-
-    return existingEnrollment;
   }
 
   // ─── BAJA ───
@@ -357,10 +445,7 @@ export class EnrollmentService {
       throw new EnrollmentError('Inscripción no encontrada', 404);
     }
 
-    await Enrollment.update(
-      { status: 'Dado de Baja' },
-      { where: { id_enrollment: id } }
-    );
+    await existingEnrollment.update({ status: ENROLLMENT_STATUS.DROPPED });
 
     return existingEnrollment;
   }
