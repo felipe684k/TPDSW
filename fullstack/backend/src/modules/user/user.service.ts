@@ -63,6 +63,11 @@ export function normalizeEmail(email: any): string | null {
   return clean === '' ? null : clean;
 }
 
+// Escapa los comodines de SQL LIKE (% _ \) para que el texto ingresado por el usuario se busque literal
+export function escapeLike(value: string): string {
+  return value.replace(/[\\%_]/g, '\\$&');
+}
+
 // Formato de DNI (7 u 8 números, sin puntos) y de email (texto@texto.dominio). Solo valida lo que se envía.
 export function assertValidDniAndEmail(dni?: any, email?: string | null) {
   if (dni !== undefined && !/^\d{7,8}$/.test(String(dni))) {
@@ -123,20 +128,24 @@ export class UserService {
       active: true
     };
 
-    if (search) {
+    if (typeof search === 'string' && search.trim() !== '') {
+      const pattern = `%${escapeLike(search.trim())}%`;
       searchConditions = {
         ...searchConditions,
         [Op.or]: [
-          { dni: { [Op.like]: "%" + search + "%" } },
-          { first_name: { [Op.like]: "%" + search + "%" } },
-          { last_name: { [Op.like]: "%" + search + "%" } }
+          { dni: { [Op.like]: pattern } },
+          { first_name: { [Op.like]: pattern } },
+          { last_name: { [Op.like]: pattern } }
         ]
       };
     }
 
-    // Filtro por nivel ACTUAL: una subconsulta SQL busca el último nivel de cada alumno y lo compara.
-    // sequelize.escape evita inyección SQL al meter el valor que vino del front.
-    if (level) {
+    // Filtro por nivel ACTUAL: una subconsulta SQL busca el nivel más alto de cada alumno y lo compara.
+    if (level !== undefined && level !== '' && level !== 'all') {
+      const levelCode = Number(level);
+      if (!Number.isInteger(levelCode) || levelCode <= 0) {
+        throw new UserError('El nivel indicado para filtrar no es válido', 400);
+      }
       searchConditions = {
         ...searchConditions,
         [Op.and]: [
@@ -146,7 +155,7 @@ export class UserService {
             WHERE user_level.id_user = User.id 
             ORDER BY level_code DESC, start_date DESC
             LIMIT 1
-          ) = ${sequelize.escape(level as string)}`)
+          ) = ${levelCode}`)
         ]
       };
     }
@@ -176,12 +185,15 @@ export class UserService {
   // Busca un alumno por DNI: primero entre los activos y, si no está, entre los dados de baja.
   // El front lo usa al cargar un alumno nuevo para ofrecer reactivar uno dado de baja.
   async checkStudentDni(dni: any) {
-    if (!dni || !String(dni).trim()) {
+    const cleanDni = typeof dni === 'string' ? dni.trim() : '';
+    if (!cleanDni) {
       throw new UserError('DNI es obligatorio', 400);
     }
+    assertValidDniAndEmail(cleanDni);
+
     // 1. Buscar alumno activo
     let student: any = await User.findOne({
-      where: { dni, role: 'STUDENT', active: true },
+      where: { dni: cleanDni, role: 'STUDENT', active: true },
       include: [{ model: Level, as: 'levels' }],
       order: CURRENT_LEVEL_ORDER
     });
@@ -199,7 +211,7 @@ export class UserService {
     // 2. Buscar alumno dado de baja (su DNI quedó guardado como "<dni>_deleted_<fecha>")
     student = await User.findOne({
       where: {
-        dni: { [Op.like]: `${dni}_deleted_%` },
+        dni: { [Op.like]: `${escapeLike(cleanDni)}_deleted_%` },
         role: 'STUDENT',
         active: false
       },

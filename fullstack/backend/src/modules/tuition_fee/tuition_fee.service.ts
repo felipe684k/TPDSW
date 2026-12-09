@@ -54,14 +54,20 @@ export class TuitionFeeService {
     }
 
     let normalizedStartDate = todayLocalDate();
-    if (data.start_date) {
+    if (data.start_date !== undefined && data.start_date !== null && data.start_date !== '') {
       if (typeof data.start_date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(data.start_date)) {
+        const [y, m, d] = data.start_date.split('-').map(Number) as [number, number, number];
+        const check = new Date(Date.UTC(y, m - 1, d));
+        if (check.getUTCFullYear() !== y || check.getUTCMonth() !== m - 1 || check.getUTCDate() !== d) {
+          throw new TuitionFeeError('La fecha de vigencia indicada no es válida', 400);
+        }
         normalizedStartDate = data.start_date;
       } else {
         const parsed = new Date(data.start_date);
-        if (!isNaN(parsed.getTime())) {
-          normalizedStartDate = toArgentinaDateString(parsed);
+        if (isNaN(parsed.getTime())) {
+          throw new TuitionFeeError('La fecha de vigencia indicada no es válida', 400);
         }
+        normalizedStartDate = toArgentinaDateString(parsed);
       }
     }
 

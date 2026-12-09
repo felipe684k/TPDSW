@@ -18,9 +18,9 @@ export const TuitionFee = sequelize.define('TuitionFee', {
     type: DataTypes.INTEGER,
     allowNull: false
   },
-  // Desde cuándo rige este valor
+  // Desde cuándo rige este valor (DATEONLY: solo fecha AAAA-MM-DD, sin desfase por zona horaria)
   start_date: {
-    type: DataTypes.DATE,
+    type: DataTypes.DATEONLY,
     allowNull: false
   },
   monthly_cost: {

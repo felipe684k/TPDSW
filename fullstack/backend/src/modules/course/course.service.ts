@@ -150,7 +150,7 @@ export class CourseService {
     registration_fee: any;
     weekly_hours?: any;
   }) {
-    const existingCourse = await Course.findOne({ where: { id_course: id, active: true } });
+    const existingCourse: any = await Course.findOne({ where: { id_course: id, active: true } });
     if (!existingCourse) {
       throw new CourseError('Curso no encontrado', 404);
     }
@@ -161,18 +161,25 @@ export class CourseService {
       : undefined;
     if (data.level_code !== undefined) {
       await this.assertLevelExists(data.level_code);
+      if (Number(data.level_code) !== Number(existingCourse.level_code)) {
+        const sectionsCount = await Section.count({ where: { id_course: id } });
+        if (sectionsCount > 0) {
+          throw new CourseError('No se puede cambiar el nivel del curso porque ya tiene comisiones asociadas.', 409);
+        }
+      }
     }
 
     const courseName = data.course_name !== undefined
       ? await this.assertNameAvailable(data.course_name, id)
       : undefined;
 
-    await Course.update({
-      course_name: courseName,
-      level_code: data.level_code,
-      registration_fee: registrationFee,
-      weekly_hours: weeklyHours
-    }, { where: { id_course: id, active: true } });
+    const dataToUpdate: Record<string, any> = {};
+    if (courseName !== undefined) dataToUpdate.course_name = courseName;
+    if (data.level_code !== undefined) dataToUpdate.level_code = Number(data.level_code);
+    if (registrationFee !== undefined) dataToUpdate.registration_fee = registrationFee;
+    if (weeklyHours !== undefined) dataToUpdate.weekly_hours = weeklyHours;
+
+    await existingCourse.update(dataToUpdate);
 
     return existingCourse;
   }

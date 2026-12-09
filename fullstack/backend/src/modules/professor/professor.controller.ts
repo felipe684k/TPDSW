@@ -70,7 +70,7 @@ export const createProfessor = async (req: Request, res: Response, next: NextFun
 export const updateProfessor = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
   try {
     const id = parseId(req.params.id);
-    const { dni, first_name, last_name, phone, email, birth_date, active } = req.body;
+    const { dni, first_name, last_name, phone, email, birth_date } = req.body;
 
     const updatedData = await professorService.update(id, {
       dni,
@@ -78,8 +78,7 @@ export const updateProfessor = async (req: Request, res: Response, next: NextFun
       last_name,
       phone,
       email,
-      birth_date,
-      active
+      birth_date
     });
 
     sendSuccess(res, updatedData, 'Profesor actualizado exitosamente');

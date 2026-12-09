@@ -3,7 +3,7 @@ import bcrypt from 'bcryptjs';
 import { AppError } from '../../errors/AppError.js';
 import { User } from '../../models/user.js';
 import { sequelize, UserSection } from '../../models/index.js';
-import { normalizeEmail, assertUniqueUserFields, assertValidDniAndEmail } from '../user/user.service.js';
+import { normalizeEmail, assertUniqueUserFields, assertValidDniAndEmail, escapeLike } from '../user/user.service.js';
 
 export class ProfessorError extends AppError {
   constructor(message: string, statusCode: number = 400) {
@@ -40,13 +40,14 @@ export class ProfessorService {
       searchConditions.active = false;
     }
 
-    if (search) {
+    if (typeof search === 'string' && search.trim() !== '') {
+      const pattern = `%${escapeLike(search.trim())}%`;
       searchConditions = {
         ...searchConditions,
         [Op.or]: [
-          { dni: { [Op.like]: "%" + search + "%" } },
-          { first_name: { [Op.like]: "%" + search + "%" } },
-          { last_name: { [Op.like]: "%" + search + "%" } }
+          { dni: { [Op.like]: pattern } },
+          { first_name: { [Op.like]: pattern } },
+          { last_name: { [Op.like]: pattern } }
         ]
       };
     }
@@ -59,18 +60,20 @@ export class ProfessorService {
 
   // Busca un docente por DNI (activo o dado de baja) para avisar o reactivarlo desde el front
   async checkDni(dni: any) {
-    if (!dni || !String(dni).trim()) {
+    const cleanDni = typeof dni === 'string' ? dni.trim() : '';
+    if (!cleanDni) {
       throw new ProfessorError('DNI es obligatorio', 400);
     }
+    assertValidDniAndEmail(cleanDni);
 
-    let prof: any = await User.findOne({ where: { dni, role: 'PROFESSOR', active: true } });
+    let prof: any = await User.findOne({ where: { dni: cleanDni, role: 'PROFESSOR', active: true } });
     if (prof) {
       return prof;
     }
 
     prof = await User.findOne({
       where: {
-        dni: { [Op.like]: `${dni}_deleted_%` },
+        dni: { [Op.like]: `${escapeLike(cleanDni)}_deleted_%` },
         role: 'PROFESSOR',
         active: false
       }
@@ -161,9 +164,8 @@ export class ProfessorService {
     phone?: any;
     email?: any;
     birth_date?: any;
-    active?: any;
   }) {
-    const { dni, first_name, last_name, phone, email, birth_date, active } = data;
+    const { dni, first_name, last_name, phone, email, birth_date } = data;
 
     const existingProfessor = await User.findOne({ where: { id, role: 'PROFESSOR', active: true } });
     if (!existingProfessor) {
@@ -180,7 +182,6 @@ export class ProfessorService {
     if (phone !== undefined) dataToUpdate.phone = phone;
     if (email !== undefined) dataToUpdate.email = normalizeEmail(email);
     if (birth_date !== undefined) dataToUpdate.birth_date = birth_date;
-    if (active !== undefined) dataToUpdate.active = active;
 
     assertValidDniAndEmail(dataToUpdate.dni, dataToUpdate.email);
     await assertUniqueUserFields(

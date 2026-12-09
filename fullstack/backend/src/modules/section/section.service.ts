@@ -45,7 +45,13 @@ export class SectionService {
 
   // El nombre es obligatorio y no se puede repetir dentro del mismo curso y ciclo lectivo.
   // excludeId: al editar, se excluye la propia comisión para que no choque consigo misma.
-  private async assertNameAvailable(name: any, id_course: number, id_academic_year: number, excludeId?: number) {
+  private async assertNameAvailable(
+    name: any,
+    id_course: number,
+    id_academic_year: number,
+    excludeId?: number,
+    transaction?: any
+  ) {
     const cleanName = String(name ?? '').trim();
     if (!cleanName) {
       throw new SectionError('El nombre de la comisión es obligatorio', 400);
@@ -56,7 +62,7 @@ export class SectionService {
       where.id_section = { [Op.ne]: excludeId };
     }
 
-    const duplicate = await Section.findOne({ where });
+    const duplicate = await Section.findOne({ where, ...(transaction ? { transaction } : {}) });
     if (duplicate) {
       throw new SectionError(`Ya existe una comisión con el nombre "${cleanName}"`, 409);
     }
@@ -81,7 +87,10 @@ export class SectionService {
       throw new SectionError('El curso seleccionado se encuentra inactivo.', 400);
     }
 
-    const classroom: any = await Classroom.findByPk(refs.id_classroom, { transaction });
+    const classroom: any = await Classroom.findByPk(refs.id_classroom, {
+      transaction,
+      ...(transaction ? { lock: transaction.LOCK.UPDATE } : {})
+    });
     if (!classroom) {
       throw new SectionError('El aula seleccionada no existe.', 404);
     }
@@ -95,7 +104,8 @@ export class SectionService {
     if (refs.id_professor !== undefined && refs.id_professor !== null && String(refs.id_professor) !== '') {
       professor = await User.findOne({
         where: { id: refs.id_professor, role: 'PROFESSOR', active: true },
-        transaction
+        transaction,
+        ...(transaction ? { lock: transaction.LOCK.UPDATE } : {})
       });
       if (!professor) {
         throw new SectionError('El profesor seleccionado no existe o no se encuentra activo.', 404);
@@ -251,7 +261,6 @@ export class SectionService {
    */
   async create(data: CreateSectionDto) {
     const { name, id_course, id_classroom, id_academic_year, schedules, id_professor } = data;
-    const sectionName = await this.assertNameAvailable(name, id_course, id_academic_year);
 
     this.validateSchedulesList(schedules);
 
@@ -261,6 +270,8 @@ export class SectionService {
         { id_course, id_classroom, id_academic_year, id_professor },
         t
       );
+
+      const sectionName = await this.assertNameAvailable(name, id_course, id_academic_year, undefined, t);
 
       // Verificar superposición de aulas: para cada horario nuevo se buscan comisiones de la
       // misma aula y el mismo ciclo que ese día tengan un horario que se pise con el nuevo
@@ -422,14 +433,24 @@ export class SectionService {
           end_time: s.end_time
         }));
 
-    const sectionName = data.name !== undefined
-      ? await this.assertNameAvailable(data.name, targetCourseId, targetAcademicYearId, id)
-      : existingSection.name;
-
     this.validateSchedulesList(targetSchedules);
 
     const t = await sequelize.transaction();
     try {
+      const { classroom: targetClassroom } = await this.assertValidReferences(
+        {
+          id_course: targetCourseId,
+          id_classroom: targetClassroomId,
+          id_academic_year: targetAcademicYearId,
+          id_professor: targetProfessorId
+        },
+        t
+      );
+
+      const sectionName = data.name !== undefined
+        ? await this.assertNameAvailable(data.name, targetCourseId, targetAcademicYearId, id, t)
+        : existingSection.name;
+
       const activeEnrollmentsCount = await Enrollment.count({
         where: { id_section: id, status: { [Op.ne]: 'Dado de Baja' } },
         transaction: t
@@ -442,16 +463,6 @@ export class SectionService {
           409
         );
       }
-
-      const { classroom: targetClassroom } = await this.assertValidReferences(
-        {
-          id_course: targetCourseId,
-          id_classroom: targetClassroomId,
-          id_academic_year: targetAcademicYearId,
-          id_professor: targetProfessorId
-        },
-        t
-      );
 
       // La nueva aula tiene que tener lugar para los alumnos que ya están inscriptos
       if (Number(targetClassroom.capacity) < activeEnrollmentsCount) {

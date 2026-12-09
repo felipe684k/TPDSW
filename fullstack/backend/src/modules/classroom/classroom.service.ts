@@ -1,6 +1,7 @@
 import { AppError } from '../../errors/AppError.js';
 import { Op } from 'sequelize';
-import { Classroom, Section } from '../../models/index.js';
+import { Classroom, Section, Enrollment } from '../../models/index.js';
+import { ENROLLMENT_STATUS } from '../../constants.js';
 
 /**
  * SERVICE DE AULAS
@@ -65,6 +66,25 @@ export class ClassroomService {
         }
         if (data.capacity !== undefined) {
             this.assertValidCapacity(data.capacity);
+            const newCapacity = Number(data.capacity);
+            const sections: any[] = await Section.findAll({
+                where: { id_classroom: id },
+                attributes: ['id_section', 'name']
+            });
+            for (const sec of sections) {
+                const activeCount = await Enrollment.count({
+                    where: {
+                        id_section: sec.id_section,
+                        status: { [Op.ne]: ENROLLMENT_STATUS.DROPPED }
+                    }
+                });
+                if (activeCount > newCapacity) {
+                    throw new ClassroomError(
+                        `No se puede reducir la capacidad a ${newCapacity} porque la comisión "${sec.name}" ya tiene ${activeCount} alumnos inscriptos.`,
+                        409
+                    );
+                }
+            }
         }
         if (data.name !== undefined) {
             data = { ...data, name: await this.assertNameAvailable(data.name, id) };
