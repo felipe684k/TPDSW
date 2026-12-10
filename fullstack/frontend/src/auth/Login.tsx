@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { authService } from '../biz/services/auth.service'
+import ReCaptcha from './ReCaptcha'
 
 //interfaz de typescript
 interface LoginProps {
@@ -7,26 +8,32 @@ interface LoginProps {
   //login exige que quien lo use le pase la props onLogin
   //(role: 'ADMIN' | 'STUDENT', userData: any) son los parametros que debe recibir
   //=> void indica que la props es una funcion que no retorna nada
-} 
+}
 //la interface define la forma y estructura de las props del Login
 
-export default function Login({ onLogin }: LoginProps) { 
+export default function Login({ onLogin }: LoginProps) {
   //recibimos el objeto de propiedades onLogin (de app.tsx)
   //onLogin debe cumplir con la interface declarada anteriormente
   const [username, setUsername] = useState<string>('')
   const [password, setPassword] = useState<string>('')
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const [isLoading, setIsLoading] = useState<boolean>(false)
+  const [captchaToken, setCaptchaToken] = useState<string | null>(null)
+  const [captchaReset, setCaptchaReset] = useState<number>(0)
   //LOS SET NO CORTAN EJECUCION, REACT LOS REVISA CUANDO TERMINA LA MISMA Y SI TIENE QUE HACER CAMBIOS VUELVE A DIBUJAR
   //declaramos el handle
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     //hace que no se recargue la pag, basicamente le decimos q nos encargamos nosotros con react
     setErrorMsg(null) //limpiamos los mensajes de error
-    
+
     // miramos nuestras variables de estados que seteamos en el forms
     if (!username || !password) {
       setErrorMsg('Por favor ingresa tu nombre de usuario y contraseña.')
+      return
+    }
+    if (!captchaToken) {
+      setErrorMsg('Por favor completá el captcha "No soy un robot".')
       return
     }
 
@@ -35,7 +42,7 @@ export default function Login({ onLogin }: LoginProps) {
     try {
       //LE PEDIMOS AL SERVICE QUE HAGA EL POST A /users/login Y ESPERAMOS EL USUARIO
       //(el fetch está en biz/services/auth.service.ts, igual que en las demás pantallas)
-      const user = await authService.login(username, password)
+      const user = await authService.login(username, password, captchaToken)
 
       //ACA EL USUARIO LOGRO INGRESAR
       //EJECUTAMOS LA FUNCION onLogin QUE NOS PASO app.tsx
@@ -46,13 +53,15 @@ export default function Login({ onLogin }: LoginProps) {
       console.error(error)
       setErrorMsg(error instanceof Error ? error.message : 'Error al iniciar sesión.')
       setIsLoading(false)
+      setCaptchaToken(null)
+      setCaptchaReset(prev => prev + 1)
     }
   }
 
   return (
     <div className="min-h-screen relative flex items-center justify-center p-4">
       {/* Background Image & Overlay */}
-      <div 
+      <div
         className="absolute inset-0 z-0"
         style={{
           backgroundImage: "url('https://images.unsplash.com/photo-1557683316-973673baf926?q=80&w=2000&auto=format&fit=crop')",
@@ -63,9 +72,9 @@ export default function Login({ onLogin }: LoginProps) {
         <div className="absolute inset-0 bg-slate-900/40 backdrop-blur-[2px]"></div>
       </div>
 
-      {/* Login Card */}    
-      <div className="relative z-10 w-full max-w-[420px] bg-white rounded-xl shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-500"> 
-        
+      {/* Login Card */}
+      <div className="relative z-10 w-full max-w-[420px] bg-white rounded-xl shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-500">
+
         {/* Top Accent Line */}
         <div className="h-1.5 w-full bg-gradient-to-r from-cyan-400 to-blue-500"></div>
 
@@ -89,10 +98,10 @@ export default function Login({ onLogin }: LoginProps) {
 
           {/* Form */}
           <form onSubmit={handleSubmit} className="space-y-5">
-            
+
             {/*onSubmit es un atributo propio de html
             cuando alguien dispara el evento submit se ejecuta la funcion handleSubmit*/}
-            
+
             <div className="space-y-4">
 
               {/* Username Field */}
@@ -106,8 +115,8 @@ export default function Login({ onLogin }: LoginProps) {
                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
                     </svg>
                   </div>
-                  <input 
-                    type="text" 
+                  <input
+                    type="text"
                     required
                     value={username}
                     onChange={e => setUsername(e.target.value)}
@@ -129,8 +138,8 @@ export default function Login({ onLogin }: LoginProps) {
                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
                     </svg>
                   </div>
-                  <input 
-                    type="password" 
+                  <input
+                    type="password"
                     required
                     value={password}
                     onChange={e => setPassword(e.target.value)}
@@ -142,13 +151,13 @@ export default function Login({ onLogin }: LoginProps) {
                 </div>
               </div>
             </div>
-
+            <ReCaptcha onChange={setCaptchaToken} resetTrigger={captchaReset} />
             {/* Submit button */}
-            <button 
+            <button
               type="submit"
 
               /* SE EJECUTA EL SUBMIT QUE DISPARA EL HANDLE */
-              
+
               disabled={isLoading}
               className="cursor-pointer w-full bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white font-medium py-3 rounded-lg text-sm shadow-md shadow-blue-600/20 transition-all disabled:opacity-70 flex justify-center items-center gap-2 mt-2"
             >

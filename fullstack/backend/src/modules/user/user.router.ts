@@ -10,6 +10,7 @@ import {
   deleteUser
 } from './user.controller.js';
 import { authenticate, requireAdmin } from '../../middlewares/auth.js';
+import { verifyRecaptcha } from '../../middlewares/recaptcha.js';
 
 /**
  * ROUTER DE USUARIOS / ALUMNOS  (montado en /api/users, ver app.ts)
@@ -19,7 +20,7 @@ import { authenticate, requireAdmin } from '../../middlewares/auth.js';
  */
 const router = Router();
 
-router.post('/login', login); // pública (sin token)
+router.post('/login', verifyRecaptcha, login); // pública (valida captcha antes de loguear)
 router.get('/me', authenticate, getMe); // cualquier logueado (SIEMPRE arriba de '/:id')
 router.get('/', authenticate, requireAdmin, getAllUsers);
 router.get('/check-dni/:dni', authenticate, requireAdmin, checkStudentDni);

@@ -17,12 +17,12 @@ const API_URL = `${API_BASE_URL}/users`;
 
 export const authService = {
   // 1. Login: manda usuario/clave, guarda el token y devuelve solo el user (Login.tsx no cambia)
-  login: async (username: string, password: string): Promise<LoggedUser> => {
+  login: async (username: string, password: string, captchaToken: string): Promise<LoggedUser> => {
     const data = await apiFetch<{ user: LoggedUser; token: string }>(
       `${API_URL}/login`,
       {
         method: 'POST',
-        body: JSON.stringify({ username, password }),
+        body: JSON.stringify({ username, password, captchaToken }),
       },
       'Nombre de usuario o contraseña incorrectos.'
     );
