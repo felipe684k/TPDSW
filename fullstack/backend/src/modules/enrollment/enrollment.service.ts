@@ -1,9 +1,11 @@
 import { AppError } from '../../errors/AppError.js';
 import { Op, type Transaction } from 'sequelize';
 import { sequelize } from '../../config/database.js';
-import { Enrollment, User, Section, Course, Level, UserLevel, Classroom, AcademicYear, CURRENT_LEVEL_ORDER } from '../../models/index.js';
+import { Enrollment, User, Section, Course, Level, UserLevel, Classroom, AcademicYear, Schedule, CURRENT_LEVEL_ORDER } from '../../models/index.js';
 import { ENROLLMENT_STATUS } from '../../constants.js';
-import { todayLocalDate } from '../../utils/date.js';
+import { todayLocalDate, toArgentinaDateString } from '../../utils/date.js';
+import { sendEnrollmentConfirmationEmail } from '../../utils/email.js';
+
 
 /**
  * SERVICE DE INSCRIPCIONES
@@ -233,6 +235,39 @@ export class EnrollmentService {
       }, { transaction: t });
 
       await t.commit();
+
+      // Envío de mail de confirmación al alumno (si tiene email). No bloquea ni revierte la inscripción si falla.
+      if (student.email) {
+        try {
+          const [academicYear, sectionWithSchedules]: any = await Promise.all([
+            AcademicYear.findByPk(section.id_academic_year),
+            Section.findByPk(section.id_section, {
+              include: [{ model: Schedule, as: 'schedules' }]
+            })
+          ]);
+
+          const enrollDateIso = typeof newEnrollment.enrollment_date === 'string'
+            ? newEnrollment.enrollment_date.slice(0, 10)
+            : toArgentinaDateString(new Date(newEnrollment.enrollment_date));
+          const [y, m, d] = enrollDateIso.split('-');
+          const enrollmentDateFormatted = y && m && d ? `${d}/${m}/${y}` : enrollDateIso;
+
+          await sendEnrollmentConfirmationEmail({
+            to: student.email,
+            studentName: `${student.first_name} ${student.last_name}`.trim(),
+            courseName: course.course_name,
+            levelName: course.level?.name,
+            sectionName: section.name,
+            academicYearName: academicYear?.name,
+            classroomName: classroom?.name,
+            schedules: sectionWithSchedules?.schedules || [],
+            enrollmentDate: enrollmentDateFormatted,
+          });
+        } catch (emailError) {
+          console.error('⚠️ Inscripción guardada, pero falló el envío del mail de confirmación:', emailError);
+        }
+      }
+
       return newEnrollment;
     } catch (error) {
       await t.rollback();
