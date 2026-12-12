@@ -5,6 +5,10 @@ export interface Level {
   level_code?: number;
   name: string;
   next_level_code?: number | null;
+  NextLevel?: {
+    level_code: number;
+    name: string;
+  } | null;
 }
 
 const API_URL = `${API_BASE_URL}/levels`;
@@ -33,5 +37,29 @@ export function sortLevelsByProgression(levels: Level[]): Level[] {
 export const levelService = {
   getLevels: async (): Promise<Level[]> => {
     return (await apiFetch<Level[]>(API_URL, {}, 'Error al obtener los niveles')) || [];
+  },
+
+  createLevel: async (level: { name: string; next_level_code?: number | null }): Promise<Level> => {
+    return await apiFetch<Level>(
+      API_URL,
+      { method: 'POST', body: JSON.stringify(level) },
+      'Error al crear el nivel'
+    );
+  },
+
+  updateLevel: async (id: number, level: { name?: string; next_level_code?: number | null }): Promise<Level> => {
+    return await apiFetch<Level>(
+      `${API_URL}/${id}`,
+      { method: 'PUT', body: JSON.stringify(level) },
+      'Error al actualizar el nivel'
+    );
+  },
+
+  deleteLevel: async (id: number): Promise<void> => {
+    await apiFetch<null>(
+      `${API_URL}/${id}`,
+      { method: 'DELETE' },
+      'Error al eliminar el nivel'
+    );
   }
 };

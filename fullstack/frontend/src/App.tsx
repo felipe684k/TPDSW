@@ -7,6 +7,7 @@ import Enrollments from './admin/Enrollments'
 import Students from './admin/Students/Students'
 import Professors from './admin/Professors'
 import Courses from './admin/Courses'
+import Levels from './admin/Levels'
 import Sections from './admin/Sections'
 import Classrooms from './admin/Classrooms'
 import AcademicYears from './admin/AcademicYears'
@@ -119,6 +120,10 @@ export default function App() {
 
           {activeTab === SIDEBAR_TABS.COURSES && (
             <Courses />
+          )}
+
+          {activeTab === SIDEBAR_TABS.LEVELS && (
+            <Levels />
           )}
 
           {activeTab === SIDEBAR_TABS.SECTIONS && (
