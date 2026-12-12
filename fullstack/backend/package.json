@@ -7,7 +7,10 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "dev": "tsx watch src/app.ts",
-    "clear": "node clear.js"
+    "clear": "node clear.js",
+    "build": "tsc",
+    "start": "node dist/app.js"
+    
   },
   "keywords": [],
   "author": "",

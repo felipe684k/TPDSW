@@ -23,6 +23,9 @@ export const sequelize = new Sequelize(dbName, dbUser, dbPassword, {
   dialect: 'mysql',
   logging: false, // poner console.log para ver en la terminal el SQL que genera Sequelize
   timezone: '-03:00', // las fechas se leen y se guardan siempre en hora argentina
+  dialectOptions: process.env.DB_SSL === 'true'
+  ? { ssl: { minVersion: 'TLSv1.2', rejectUnauthorized: true } }
+  : {},
 });
 
 // Prueba la conexión al arrancar y lo informa en la terminal (no corta el servidor si falla)
