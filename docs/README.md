@@ -4,6 +4,7 @@
 1. [Propuesta del Trabajo Práctico](../proposal.md)
 2. [Instrucciones de Instalación y Ejecución](#instrucciones-de-instalación-y-ejecución)
 3. [Credenciales de Prueba](#credenciales-de-prueba)
+4. [Tests Automatizados y Guía de Defensa Oral](./testing.md)
 
 ---
 

@@ -131,7 +131,7 @@ async function cleanupLegacyIndexes(): Promise<void> {
  * (sync con alter) y carga los datos iniciales.
  * Si la base no responde, no corta el servidor: vuelve a intentar en 5 segundos.
  */
-async function initDatabase(attempt = 1): Promise<void> {
+export async function initDatabase(attempt = 1): Promise<void> {
   try {
     await cleanupLegacyIndexes();
     await sequelize.sync({ alter: true });
@@ -148,8 +148,10 @@ async function initDatabase(attempt = 1): Promise<void> {
   }
 }
 
-// Se llama sin await: el servidor sigue arrancando mientras la base se prepara
-initDatabase();
+// En tests de integración se importa `app` sin iniciar el loop de conexión automático
+if (process.env.NODE_ENV !== 'test') {
+  initDatabase();
+}
 
 // ─── SERVIDOR EXPRESS ───────────────────────────────────────────────────────
 
@@ -165,7 +167,7 @@ import sectionRoutes from './modules/section/section.router.js';
 import paymentRouter from './modules/payment/payment.router.js';
 import dashboardRouter from './modules/dashboard/dashboard.router.js';
 
-const app = express();
+export const app = express();
 // Puerto del servidor: se toma del .env (PORT) y, si no está definido, se usa 3000
 const PORT = Number(process.env.PORT) || 3000;
 
@@ -213,6 +215,10 @@ app.use((req: Request, res: Response, next: NextFunction) => {
 app.use(errorHandler);
 
 // '0.0.0.0' permite conectarse también desde otras máquinas de la red, no solo desde localhost
-app.listen(PORT, '0.0.0.0', () => {
-  console.log(`Backend server running on: http://localhost:${PORT}`);
-});
+if (process.env.NODE_ENV !== 'test') {
+  app.listen(PORT, '0.0.0.0', () => {
+    console.log(`Backend server running on: http://localhost:${PORT}`);
+  });
+}
+
+export default app;
