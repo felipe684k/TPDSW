@@ -1,8 +1,8 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import request from 'supertest';
 import bcrypt from 'bcryptjs';
-import { app } from '../../app.js';
-import { sequelize, User } from '../../models/index.js';
+import { app } from '../src/app.js';
+import { sequelize, User } from '../src/models/index.js';
 
 /**
  * TEST DE INTEGRACIÓN HTTP: Autenticación, Roles y Protección de Rutas

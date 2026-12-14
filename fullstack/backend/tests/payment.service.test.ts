@@ -6,8 +6,8 @@ import {
   isRegistrationInstallment,
   matchesMonth,
   PaymentService,
-} from './payment.service.js';
-import { sequelize, User } from '../../models/index.js';
+} from '../src/modules/payment/payment.service.js';
+import { sequelize, User } from '../src/models/index.js';
 
 /**
  * TEST DE MÓDULO DE PAGOS (CUU 4): Reglas de cuotas, matrícula y consulta real de estado de cuenta

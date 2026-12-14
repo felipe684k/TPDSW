@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import Login from './Login';
+import Login from '../src/auth/Login';
 
 describe('Login (Test unitario de componente)', () => {
   it('renderiza el formulario de acceso y las credenciales demo', () => {

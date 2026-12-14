@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import bcrypt from 'bcryptjs';
-import { EnrollmentService, EnrollmentError } from './enrollment.service.js';
+import { EnrollmentService, EnrollmentError } from '../src/modules/enrollment/enrollment.service.js';
 import {
   sequelize,
   User,
@@ -11,7 +11,7 @@ import {
   AcademicYear,
   Section,
   Enrollment,
-} from '../../models/index.js';
+} from '../src/models/index.js';
 
 /**
  * TEST DE INTEGRACIÓN CON BASE DE DATOS (CUU 2 y CUU 3):

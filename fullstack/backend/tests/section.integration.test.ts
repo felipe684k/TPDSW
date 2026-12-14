@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import request from 'supertest';
 import bcrypt from 'bcryptjs';
-import { app } from '../../app.js';
+import { app } from '../src/app.js';
 import {
   sequelize,
   User,
@@ -12,7 +12,7 @@ import {
   Section,
   SectionSchedule,
   UserSection,
-} from '../../models/index.js';
+} from '../src/models/index.js';
 
 /**
  * TEST DE INTEGRACIÓN HTTP (CUU 1): Creación de comisiones y validación de solapamiento horario

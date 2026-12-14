@@ -51,7 +51,7 @@ npx playwright show-report
 
 Cada uno de los 5 integrantes del grupo cuenta con 1 archivo de test automatizado en `fullstack/backend`:
 
-1. **`src/modules/user/auth.integration.test.ts` — Integración HTTP: Login, JWT y Roles**
+1. **`tests/auth.integration.test.ts` — Integración HTTP: Login, JWT y Roles**
    - **Qué hace:** Usa `supertest(app)` para enviar requests HTTP reales a Express + MySQL.
    - **Qué verifica:**
      - `GET /api/health` confirma conexión activa con MySQL (`200`).
@@ -60,22 +60,22 @@ Cada uno de los 5 integrantes del grupo cuenta con 1 archivo de test automatizad
      - Login con un usuario `PROFESSOR` devuelve `403` (acceso restringido).
      - Protección de rutas: sin token responde `401`, un `STUDENT` en ruta de admin (`/api/classrooms`) recibe `403`, y el `ADMIN` recibe `200`. Un `STUDENT` puede ver su `/api/users/me` y su propio `/api/payments/student/:id` (`200`), pero recibe `403` si intenta ver los datos de otro usuario.
 
-2. **`src/utils/jwt.test.ts` — Unitario: Tokens JWT y Validaciones de Usuario**
+2. **`tests/jwt.test.ts` — Unitario: Tokens JWT y Validaciones de Usuario**
    - **Qué hace:** Prueba las funciones reales `signToken` y `verifyToken` (`src/utils/jwt.ts`) junto con `assertValidDniAndEmail` y `normalizeEmail` (`src/modules/user/user.service.ts`).
    - **Qué verifica:** Firma y decodificación correcta de payloads `{ id, role }`, rechazo con `AppError` `401` para tokens alterados, firmados con otra clave o con rol inválido, validación de DNI (7 u 8 dígitos sin puntos) y formato de email.
 
-3. **`src/modules/payment/payment.service.test.ts` — Módulo de Pagos (CUU 4)**
+3. **`tests/payment.service.test.ts` — Módulo de Pagos (CUU 4)**
    - **Qué hace:** Prueba las reglas de negocio exportadas de `PaymentService` y consulta el estado de cuenta real en MySQL.
    - **Qué verifica:** Regla de vencimiento el día 10 de cada mes (o día de inscripción si es posterior al 10), reconocimiento de `"Matrícula"` sin distinguir tildes/mayúsculas, coincidencia de meses en español/inglés, cálculo de matrícula y lectura real de `getStudentAccountStatus` en MySQL.
 
-4. **`src/modules/enrollment/enrollment.service.test.ts` — Integración con MySQL: Inscripción y Promoción (CUU 2 y CUU 3)**
+4. **`tests/enrollment.service.test.ts` — Integración con MySQL: Inscripción y Promoción (CUU 2 y CUU 3)**
    - **Qué hace:** Crea datos aislados reales en MySQL (`beforeAll`), prueba el flujo completo de `EnrollmentService` y borra los registros creados en `afterAll`.
    - **Qué verifica:**
      - Un alumno sin niveles previos solo puede inscribirse a `A1` y es rechazado al intentar anotarse en `A2` (correlatividad).
      - Inscribe al primer alumno en un aula de capacidad `1` y rechaza con `409` al segundo alumno por falta de cupo.
      - Al evaluar con nota `>= 7` (`enrollmentService.update`), promueve automáticamente al alumno a `A1` en `user_level` y lo habilita para inscribirse en `A2`.
 
-5. **`src/modules/section/section.integration.test.ts` — Integración HTTP: Comisiones y Superposición Horaria (CUU 1)**
+5. **`tests/section.integration.test.ts` — Integración HTTP: Comisiones y Superposición Horaria (CUU 1)**
    - **Qué hace:** Se autentica por HTTP como `ADMIN`, crea recursos temporales en MySQL (`beforeAll`) y prueba `/api/sections` vía Supertest, limpiando todo en `afterAll`.
    - **Qué verifica:**
      - `POST /api/sections` crea una comisión real con aula, docente y horario (`201`).
@@ -87,12 +87,12 @@ Cada uno de los 5 integrantes del grupo cuenta con 1 archivo de test automatizad
 ## 4. Detalle de Tests de Frontend (Unitarios + E2E)
 
 ### Tests Unitarios de Componentes
-- **`fullstack/frontend/src/shared/ConfirmDeleteModal.test.tsx`**:
+- **`fullstack/frontend/tests/ConfirmDeleteModal.test.tsx`**:
   - Verifica que el modal no se renderiza cuando `isOpen={false}`, que muestra el nombre del ítem cuando `isOpen={true}` y que dispara los callbacks `onClose` y `onConfirm` al hacer clic en los botones *"Cancelar"* y *"Sí, desactivar"*.
-- **`fullstack/frontend/src/auth/Login.test.tsx`**:
+- **`fullstack/frontend/tests/Login.test.tsx`**:
   - Verifica que el formulario de acceso renderiza los campos de usuario/contraseña, el botón *"Ingresar al Sistema"* y las credenciales demo, y que muestra el mensaje de error si se intenta enviar sin completar el captcha.
 
-### Test End-to-End (E2E) — `fullstack/frontend/e2e/auth-and-roles.spec.ts`
+### Test End-to-End (E2E) — `fullstack/frontend/tests/e2e/auth-and-roles.spec.ts`
 **Qué explicar en el oral sobre este test:**
 1. A diferencia de un test unitario (que prueba un componente aislado en memoria), este test **abre un navegador Chromium real** con **Playwright** contra el frontend Vite y el backend Express conectados a MySQL.
 2. Verifica que un usuario sin sesión ve el Login (*"Portal Educativo"*) y no puede ver el panel administrativo.
@@ -106,17 +106,17 @@ Cada uno de los 5 integrantes del grupo cuenta con 1 archivo de test automatizad
 ## 5. Evidencia de Ejecución (Resultados Observados)
 
 ### Backend (`npm test` en `fullstack/backend`)
-- `src/modules/payment/payment.service.test.ts` — **5 passed**
-- `src/modules/user/auth.integration.test.ts` — **7 passed**
-- `src/modules/section/section.integration.test.ts` — **3 passed**
-- `src/modules/enrollment/enrollment.service.test.ts` — **3 passed**
-- `src/utils/jwt.test.ts` — **5 passed**
+- `tests/payment.service.test.ts` — **5 passed**
+- `tests/auth.integration.test.ts` — **7 passed**
+- `tests/section.integration.test.ts` — **3 passed**
+- `tests/enrollment.service.test.ts` — **3 passed**
+- `tests/jwt.test.ts` — **5 passed**
 - **Total:** `Test Files 5 passed (5)` | `Tests 23 passed (23)`
 
 ### Frontend Unitarios (`npm test` en `fullstack/frontend`)
-- `src/shared/ConfirmDeleteModal.test.tsx` — **2 passed**
-- `src/auth/Login.test.tsx` — **2 passed**
+- `tests/ConfirmDeleteModal.test.tsx` — **2 passed**
+- `tests/Login.test.tsx` — **2 passed**
 - **Total:** `Test Files 2 passed (2)` | `Tests 4 passed (4)`
 
 ### Frontend E2E (`npm run test:e2e` en `fullstack/frontend`)
-- `e2e/auth-and-roles.spec.ts` (`[chromium]`) — **1 passed** (flujo completo real contra Express + MySQL en 11.5s).
+- `tests/e2e/auth-and-roles.spec.ts` (`[chromium]`) — **1 passed** (flujo completo real contra Express + MySQL en 11.5s).

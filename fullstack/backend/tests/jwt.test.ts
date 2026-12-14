@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import jwt from 'jsonwebtoken';
-import { signToken, verifyToken } from './jwt.js';
-import { assertValidDniAndEmail, normalizeEmail } from '../modules/user/user.service.js';
-import { AppError } from '../errors/AppError.js';
+import { signToken, verifyToken } from '../src/utils/jwt.js';
+import { assertValidDniAndEmail, normalizeEmail } from '../src/modules/user/user.service.js';
+import { AppError } from '../src/errors/AppError.js';
 
 /**
  * TEST UNITARIO: Utilidad de Tokens JWT y Validaciones de Usuario
