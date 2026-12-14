@@ -5,7 +5,7 @@ import { sequelize } from '../config/database.js';
  * MODELO ALUMNO-NIVEL  (tabla: user_level)
  *
  * Historial de niveles aprobados por cada alumno (relación muchos a muchos entre user y level).
- * El nivel actual es el más reciente (ver CURRENT_LEVEL_ORDER en models/index.ts).
+ * El nivel actual es el más avanzado según la cadena de niveles (ver modules/level/level.positions.ts).
  */
 export const UserLevel = sequelize.define('UserLevel', {
   id_user: {

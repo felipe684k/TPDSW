@@ -15,6 +15,8 @@ export default function Levels() {
   const [levelToDelete, setLevelToDelete] = useState<Level | null>(null)
 
   const [name, setName] = useState('')
+  // Solo al crear: entre qué niveles se inserta el nuevo (el backend hace las dos asignaciones)
+  const [previousLevelCode, setPreviousLevelCode] = useState('')
   const [nextLevelCode, setNextLevelCode] = useState('')
 
   const [isLoading, setIsLoading] = useState(false)
@@ -49,10 +51,12 @@ export default function Levels() {
     if (level) {
       setEditingCode(level.level_code ?? null)
       setName(level.name)
-      setNextLevelCode(level.next_level_code ? String(level.next_level_code) : '')
     } else {
+      // Por defecto, el nivel nuevo va al final: anterior = el último de la cadena, sin siguiente
+      const last = levels[levels.length - 1]
       setEditingCode(null)
       setName('')
+      setPreviousLevelCode(last?.level_code ? String(last.level_code) : '')
       setNextLevelCode('')
     }
     setFormError('')
@@ -94,15 +98,15 @@ export default function Levels() {
     setIsLoading(true)
     setFormError('')
     try {
-      const payload = {
-        name: name.trim(),
-        next_level_code: nextLevelCode ? Number(nextLevelCode) : null,
-      }
-
       if (editingCode) {
-        await levelService.updateLevel(editingCode, payload)
+        // Al editar solo se cambia el nombre (el orden no se edita a mano)
+        await levelService.updateLevel(editingCode, { name: name.trim() })
       } else {
-        await levelService.createLevel(payload)
+        await levelService.createLevel({
+          name: name.trim(),
+          previous_level_code: previousLevelCode ? Number(previousLevelCode) : null,
+          next_level_code: nextLevelCode ? Number(nextLevelCode) : null,
+        })
       }
 
       setModalOpen(false)
@@ -122,15 +126,39 @@ export default function Levels() {
     return levels.find((l) => l.level_code === level.next_level_code)?.name || `Código #${level.next_level_code}`
   }
 
-  const nextLevelOptions = [
-    { value: '', label: 'Ninguno (último nivel)' },
-    ...levels
-      .filter((l) => l.level_code !== undefined && l.level_code !== editingCode)
-      .map((l) => ({
-        value: String(l.level_code),
-        label: l.name,
-      })),
-  ]
+  // Opciones para insertar el nivel nuevo. Anterior y siguiente tienen que ser consecutivos,
+  // por eso al elegir uno se completa el otro automáticamente.
+  const levelOptions = levels
+    .filter((l) => l.level_code !== undefined)
+    .map((l) => ({ value: String(l.level_code), label: l.name }))
+
+  const previousLevelOptions = [{ value: '', label: 'Ninguno (será el primer nivel)' }, ...levelOptions]
+  const nextLevelOptions = [{ value: '', label: 'Ninguno (será el último nivel)' }, ...levelOptions]
+
+  const handlePreviousChange = (value: string) => {
+    setPreviousLevelCode(value)
+    if (!value) {
+      // Sin anterior: va primero, antes del que hoy es el primer nivel
+      setNextLevelCode(levels[0]?.level_code ? String(levels[0].level_code) : '')
+      return
+    }
+    const previous = levels.find((l) => String(l.level_code) === value)
+    setNextLevelCode(previous?.next_level_code ? String(previous.next_level_code) : '')
+  }
+
+  const handleNextChange = (value: string) => {
+    setNextLevelCode(value)
+    if (!value) {
+      // Sin siguiente: va al final, después del que hoy es el último nivel
+      const last = levels[levels.length - 1]
+      setPreviousLevelCode(last?.level_code ? String(last.level_code) : '')
+      return
+    }
+    const previous = levels.find((l) => String(l.next_level_code ?? '') === value)
+    setPreviousLevelCode(previous?.level_code ? String(previous.level_code) : '')
+  }
+
+  const previewName = (code: string) => levels.find((l) => String(l.level_code) === code)?.name
 
   const columns = [
     {
@@ -295,15 +323,40 @@ export default function Levels() {
             onChange={(e) => setName(e.target.value)}
           />
 
-          <FormSelect
-            label="Nivel Siguiente"
-            value={nextLevelCode}
-            onChange={(e) => setNextLevelCode(e.target.value)}
-            options={nextLevelOptions}
-          />
-          <p className="text-[11px] text-slate-400">
-            Define el nivel al que promueve el alumno luego de aprobar un curso de este nivel.
-          </p>
+          {editingCode ? (
+            <p className="text-[11px] text-slate-400">
+              Solo se puede cambiar el nombre. Para mover el nivel a otro lugar de la progresión,
+              eliminalo y volvé a crearlo eligiendo el nivel anterior y el siguiente.
+            </p>
+          ) : (
+            <>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <FormSelect
+                  label="Nivel Anterior"
+                  value={previousLevelCode}
+                  onChange={(e) => handlePreviousChange(e.target.value)}
+                  options={previousLevelOptions}
+                />
+                <FormSelect
+                  label="Nivel Siguiente"
+                  value={nextLevelCode}
+                  onChange={(e) => handleNextChange(e.target.value)}
+                  options={nextLevelOptions}
+                />
+              </div>
+              <div className="bg-indigo-50 border border-indigo-100 rounded-lg p-3 text-xs text-indigo-700">
+                Quedará así:{' '}
+                <b>{previousLevelCode ? previewName(previousLevelCode) : '(inicio)'}</b>
+                {' → '}
+                <b>{name.trim() || 'Nuevo nivel'}</b>
+                {' → '}
+                <b>{nextLevelCode ? previewName(nextLevelCode) : '(fin)'}</b>
+              </div>
+              <p className="text-[11px] text-slate-400">
+                El nivel anterior pasa a promover al nuevo, y el nuevo promueve al siguiente.
+              </p>
+            </>
+          )}
         </form>
       </Modal>
 

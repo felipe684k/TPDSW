@@ -2,7 +2,8 @@ import { AppError } from '../../errors/AppError.js';
 import { Op } from 'sequelize';
 import bcrypt from 'bcryptjs';
 import { User } from '../../models/user.js';
-import { sequelize, Level, UserLevel, Enrollment, Section, Course, AcademicYear, CURRENT_LEVEL_ORDER } from '../../models/index.js';
+import { sequelize, Level, UserLevel, Enrollment, Section, Course, AcademicYear } from '../../models/index.js';
+import { getLevelPositions, pickCurrentLevel } from '../level/level.positions.js';
 import { ENROLLMENT_STATUS } from '../../constants.js';
 import { todayLocalDate } from '../../utils/date.js';
 import { signToken } from '../../utils/jwt.js';
@@ -140,24 +141,13 @@ export class UserService {
       };
     }
 
-    // Filtro por nivel ACTUAL: una subconsulta SQL busca el nivel más alto de cada alumno y lo compara.
+    // Filtro por nivel ACTUAL (opcional): se valida acá y se aplica después de calcular el nivel de cada alumno
+    let levelFilter: number | null = null;
     if (level !== undefined && level !== '' && level !== 'all') {
-      const levelCode = Number(level);
-      if (!Number.isInteger(levelCode) || levelCode <= 0) {
+      levelFilter = Number(level);
+      if (!Number.isInteger(levelFilter) || levelFilter <= 0) {
         throw new UserError('El nivel indicado para filtrar no es válido', 400);
       }
-      searchConditions = {
-        ...searchConditions,
-        [Op.and]: [
-          sequelize.literal(`(
-            SELECT level_code 
-            FROM user_level 
-            WHERE user_level.id_user = User.id 
-            ORDER BY level_code DESC, start_date DESC
-            LIMIT 1
-          ) = ${levelCode}`)
-        ]
-      };
     }
 
     const users = await User.findAll({
@@ -165,13 +155,14 @@ export class UserService {
       include: [{
         model: Level,
         as: 'levels',
-      }],
-      order: CURRENT_LEVEL_ORDER
+      }]
     });
 
-    return users.map(u => {
+    // Nivel actual de cada alumno: el de mayor posición en la cadena de niveles (no el de mayor ID)
+    const positions = await getLevelPositions();
+    const result = users.map(u => {
       const data = u.toJSON();
-      const lastLevel = data.levels && data.levels.length > 0 ? data.levels[0] : null;
+      const lastLevel: any = pickCurrentLevel(data.levels, positions);
 
       return {
         ...data,
@@ -180,6 +171,8 @@ export class UserService {
         levels: undefined
       };
     });
+
+    return levelFilter === null ? result : result.filter(u => Number(u.level_code) === levelFilter);
   }
 
   // Busca un alumno por DNI: primero entre los activos y, si no está, entre los dados de baja.
@@ -191,16 +184,17 @@ export class UserService {
     }
     assertValidDniAndEmail(cleanDni);
 
+    const positions = await getLevelPositions();
+
     // 1. Buscar alumno activo
     let student: any = await User.findOne({
       where: { dni: cleanDni, role: 'STUDENT', active: true },
-      include: [{ model: Level, as: 'levels' }],
-      order: CURRENT_LEVEL_ORDER
+      include: [{ model: Level, as: 'levels' }]
     });
 
     if (student) {
       const data = student.toJSON();
-      const lastLevel = data.levels && data.levels.length > 0 ? data.levels[0] : null;
+      const lastLevel: any = pickCurrentLevel(data.levels, positions);
       return {
         ...data,
         level_code: lastLevel ? String(lastLevel.level_code) : '',
@@ -215,13 +209,12 @@ export class UserService {
         role: 'STUDENT',
         active: false
       },
-      include: [{ model: Level, as: 'levels' }],
-      order: CURRENT_LEVEL_ORDER
+      include: [{ model: Level, as: 'levels' }]
     });
 
     if (student) {
       const data = student.toJSON();
-      const lastLevel = data.levels && data.levels.length > 0 ? data.levels[0] : null;
+      const lastLevel: any = pickCurrentLevel(data.levels, positions);
       return {
         ...data,
         level_code: lastLevel ? String(lastLevel.level_code) : '',
@@ -334,18 +327,12 @@ export class UserService {
       throw new UserError('No se encontró un alumno con ID: ' + id, 404);
     }
 
-    // Nivel actual: el más avanzado del historial (level_code DESC), usando fecha como desempate
+    // Nivel actual: el más avanzado del historial según la cadena de niveles (no según el ID)
     const plain = typeof foundUser.toJSON === 'function' ? foundUser.toJSON() : foundUser;
-    if (Array.isArray(plain.levels) && plain.levels.length > 0) {
-      const sortedLevels = [...plain.levels].sort((a: any, b: any) => {
-        const levelDiff = Number(b.level_code) - Number(a.level_code);
-        if (levelDiff !== 0) return levelDiff;
-        const dateA = a.UserLevel?.start_date ? new Date(a.UserLevel.start_date).getTime() : 0;
-        const dateB = b.UserLevel?.start_date ? new Date(b.UserLevel.start_date).getTime() : 0;
-        return dateB - dateA;
-      });
-      plain.current_level = sortedLevels[0];
-      plain.level_code = String(sortedLevels[0].level_code);
+    const currentLevel: any = pickCurrentLevel(plain.levels, await getLevelPositions());
+    if (currentLevel) {
+      plain.current_level = currentLevel;
+      plain.level_code = String(currentLevel.level_code);
     } else {
       plain.current_level = null;
       plain.level_code = '';
@@ -370,16 +357,19 @@ export class UserService {
   ) {
     if (level_code === undefined) return;
 
+    // Posiciones en la cadena: "superior" o "inferior" se decide por la posición, no por el ID
+    const positions = await getLevelPositions(transaction);
+    const pos = (code: number) => positions.get(code) ?? 0;
+
     const currentLevels: any[] = await UserLevel.findAll({
       where: { id_user },
-      order: [
-        ['level_code', 'DESC'],
-        ['start_date', 'DESC']
-      ],
       transaction
     });
-
-    const currentLevelCode = currentLevels.length > 0 ? Number(currentLevels[0].level_code) : null;
+    const current: any = pickCurrentLevel(
+      currentLevels.map((ul: any) => ({ level_code: ul.level_code, UserLevel: { start_date: ul.start_date } })),
+      positions
+    );
+    const currentLevelCode = current ? Number(current.level_code) : null;
 
     if (level_code === '' || level_code === null) {
       if (currentLevelCode !== null) {
@@ -399,14 +389,20 @@ export class UserService {
     }
 
     // Si se corrige manualmente a un nivel inferior, solo se borran los niveles superiores al elegido
-    if (currentLevelCode !== null && targetCode < currentLevelCode) {
-      await UserLevel.destroy({
-        where: {
-          id_user,
-          level_code: { [Op.gt]: targetCode }
-        },
-        transaction
-      });
+    // (superiores = que están después en la cadena)
+    if (currentLevelCode !== null && pos(targetCode) < pos(currentLevelCode)) {
+      const higherCodes = currentLevels
+        .map((ul: any) => Number(ul.level_code))
+        .filter((code) => pos(code) > pos(targetCode));
+      if (higherCodes.length > 0) {
+        await UserLevel.destroy({
+          where: {
+            id_user,
+            level_code: { [Op.in]: higherCodes }
+          },
+          transaction
+        });
+      }
     }
 
     // Se agrega el nivel si no lo tenía (conservando la fecha original si ya existía en su historial)

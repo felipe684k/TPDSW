@@ -1,7 +1,8 @@
 import { AppError } from '../../errors/AppError.js';
 import { Op, type Transaction } from 'sequelize';
 import { sequelize } from '../../config/database.js';
-import { Enrollment, User, Section, Course, Level, UserLevel, Classroom, AcademicYear, Schedule, CURRENT_LEVEL_ORDER } from '../../models/index.js';
+import { Enrollment, User, Section, Course, Level, UserLevel, Classroom, AcademicYear, Schedule } from '../../models/index.js';
+import { buildLevelPositions, getLevelPositions, pickCurrentLevel } from '../level/level.positions.js';
 import { ENROLLMENT_STATUS } from '../../constants.js';
 import { todayLocalDate, toArgentinaDateString } from '../../utils/date.js';
 import { sendEnrollmentConfirmationEmail } from '../../utils/email.js';
@@ -71,20 +72,12 @@ export class EnrollmentService {
     });
 
     // A cada alumno se le agrega current_level: su nivel actual, que es el más avanzado del
-    // historial (level_code DESC), usando fecha como desempate
+    // historial según la cadena de niveles (no según el ID del nivel)
+    const positions = await getLevelPositions();
     return enrollments.map((e: any) => {
       const plain = typeof e.toJSON === 'function' ? e.toJSON() : e;
-      if (plain.user && Array.isArray(plain.user.levels) && plain.user.levels.length > 0) {
-        const sortedLevels = [...plain.user.levels].sort((a: any, b: any) => {
-          const levelDiff = Number(b.level_code) - Number(a.level_code);
-          if (levelDiff !== 0) return levelDiff;
-          const dateA = a.UserLevel?.start_date ? new Date(a.UserLevel.start_date).getTime() : 0;
-          const dateB = b.UserLevel?.start_date ? new Date(b.UserLevel.start_date).getTime() : 0;
-          return dateB - dateA;
-        });
-        plain.user.current_level = sortedLevels[0];
-      } else if (plain.user) {
-        plain.user.current_level = null;
+      if (plain.user) {
+        plain.user.current_level = pickCurrentLevel(plain.user.levels, positions);
       }
       return plain;
     });
@@ -104,19 +97,18 @@ export class EnrollmentService {
     const allLevels: any[] = await Level.findAll(txOpt);
     if (allLevels.length === 0) return { currentLevel: null, allowedLevel: null };
 
-    // Se trae al alumno con sus niveles ordenados: el primero de la lista es el nivel actual
+    // Posición de cada nivel en la cadena: el nivel actual es el de mayor posición del historial
+    const positions = buildLevelPositions(allLevels);
     const userWithLevels: any = await User.findByPk(id_user, {
       include: [{ model: Level, as: 'levels' }],
-      order: CURRENT_LEVEL_ORDER,
       ...txOpt
     });
 
-    const currentLevel = userWithLevels?.levels?.length > 0 ? userWithLevels.levels[0] : null;
+    const currentLevel: any = pickCurrentLevel(userWithLevels?.levels, positions);
 
     if (!currentLevel) {
-      // Sin nivel previo -> le corresponde el primer nivel (el que no es next_level_code de ningún otro)
-      const referencedNextCodes = new Set(allLevels.map(l => l.next_level_code).filter(Boolean));
-      const initialLevel = allLevels.find(l => !referencedNextCodes.has(l.level_code)) || allLevels[0];
+      // Sin nivel previo -> le corresponde el primer nivel de la cadena (posición 1)
+      const initialLevel = allLevels.find(l => positions.get(Number(l.level_code)) === 1) || allLevels[0];
       return { currentLevel: null, allowedLevel: initialLevel };
     }
 
@@ -125,7 +117,7 @@ export class EnrollmentService {
       return { currentLevel, allowedLevel: null };
     }
 
-    const nextLevel = allLevels.find(l => l.level_code === currentLevel.next_level_code) || null;
+    const nextLevel = allLevels.find(l => Number(l.level_code) === Number(currentLevel.next_level_code)) || null;
     return { currentLevel, allowedLevel: nextLevel };
   }
 

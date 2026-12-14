@@ -34,18 +34,18 @@ export const getLevelById = async (req: Request, res: Response, next: NextFuncti
     }
 };
 
-// POST /api/levels → crea un nivel
+// POST /api/levels → crea un nivel y lo inserta en la cadena (después del anterior y/o antes del siguiente)
 export const createLevel = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-        const { name, next_level_code } = req.body;
-        const newLevel = await levelService.create({ name, next_level_code });
+        const { name, previous_level_code, next_level_code } = req.body;
+        const newLevel = await levelService.create({ name, previous_level_code, next_level_code });
         sendSuccess(res, newLevel, 'Nivel creado exitosamente', 201);
     } catch (error) {
         next(error);
     }
 };
 
-// PUT /api/levels/:id → edita un nivel
+// PUT /api/levels/:id → edita el nombre de un nivel (el orden no se edita)
 export const updateLevel = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
         const id = parseId(req.params.id);

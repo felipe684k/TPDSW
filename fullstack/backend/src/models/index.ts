@@ -79,16 +79,10 @@ Section.hasMany(Enrollment, { foreignKey: 'id_section', as: 'enrollments', onDel
 Payment.belongsTo(Enrollment, { foreignKey: 'id_enrollment', as: 'enrollment', onDelete: 'RESTRICT' });
 Enrollment.hasMany(Payment, { foreignKey: 'id_enrollment', as: 'payments', onDelete: 'RESTRICT' });
 
-// Orden para obtener el nivel actual de un alumno: el primero de la lista 'levels'.
-// El nivel actual es siempre el más avanzado que tiene aprobado (level_code DESC),
-// usando start_date DESC como desempate; así una nota vieja cargada hoy nunca baja de nivel al alumno.
-const CURRENT_LEVEL_ORDER: any[] = [
-  [{ model: Level, as: 'levels' }, 'level_code', 'DESC'],
-  [{ model: Level, as: 'levels' }, UserLevel, 'start_date', 'DESC']
-];
+// El nivel actual de un alumno es el más avanzado de su historial según la CADENA de niveles
+// (no según el ID): ver pickCurrentLevel en modules/level/level.positions.ts.
 
 export {
-  CURRENT_LEVEL_ORDER,
   sequelize,
   User,
   Level,

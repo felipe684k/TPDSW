@@ -39,7 +39,8 @@ export const levelService = {
     return (await apiFetch<Level[]>(API_URL, {}, 'Error al obtener los niveles')) || [];
   },
 
-  createLevel: async (level: { name: string; next_level_code?: number | null }): Promise<Level> => {
+  // Crea un nivel y lo inserta en la cadena: después de previous_level_code y antes de next_level_code
+  createLevel: async (level: { name: string; previous_level_code?: number | null; next_level_code?: number | null }): Promise<Level> => {
     return await apiFetch<Level>(
       API_URL,
       { method: 'POST', body: JSON.stringify(level) },
@@ -47,7 +48,8 @@ export const levelService = {
     );
   },
 
-  updateLevel: async (id: number, level: { name?: string; next_level_code?: number | null }): Promise<Level> => {
+  // Solo edita el nombre: el orden de la cadena no se cambia a mano
+  updateLevel: async (id: number, level: { name: string }): Promise<Level> => {
     return await apiFetch<Level>(
       `${API_URL}/${id}`,
       { method: 'PUT', body: JSON.stringify(level) },
