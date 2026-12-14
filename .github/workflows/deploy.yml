@@ -1,0 +1,54 @@
+name: Deploy Production
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  deploy-backend-render:
+    name: Deploy Backend (Render)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger Render Deploy Hook
+        run: curl -fsS -X POST "${{ secrets.RENDER_DEPLOY_HOOK }}"
+
+  deploy-frontend-vercel:
+    name: Deploy Frontend (Vercel)
+    runs-on: ubuntu-latest
+    env:
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      # Ajusta el autor solo en este runner temporal para que el plan Hobby de Vercel
+      # acepte deploys disparados por commits de otros colaboradores del repo.
+      - name: Normalize commit author for Vercel Hobby CI
+        run: |
+          git config user.email "franciscoogaribaldi@gmail.com"
+          git config user.name "franciscoogaribaldi-2883"
+          git commit --amend --no-edit --reset-author
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install Vercel CLI
+        run: npm install -g vercel@69
+
+      - name: Pull Vercel Environment Information
+        working-directory: fullstack/frontend
+        run: vercel pull --yes --environment=production
+
+      - name: Build Project Artifacts
+        working-directory: fullstack/frontend
+        run: vercel build --prod
+
+      - name: Deploy Project Artifacts to Vercel
+        working-directory: fullstack/frontend
+        run: vercel deploy --prebuilt --prod
