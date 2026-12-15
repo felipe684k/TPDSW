@@ -32,7 +32,7 @@ export function buildLevelPositions(levels: ChainLevel[]): Map<number, number> {
   let cursor: number | null = heads[0] ?? null;
   while (cursor !== null && byCode.has(cursor) && !positions.has(cursor)) {
     positions.set(cursor, position++);
-    const next = byCode.get(cursor)?.next_level_code;
+    const next: number | string | null | undefined = byCode.get(cursor)?.next_level_code;
     cursor = next ? Number(next) : null;
   }
 

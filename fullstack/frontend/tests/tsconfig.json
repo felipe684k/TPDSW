@@ -1,0 +1,11 @@
+{
+  // Configuración de TypeScript solo para la carpeta de tests (la usa el editor).
+  // Agrega los tipos de jest-dom (toBeInTheDocument, etc.) que se cargan en setup.ts.
+  // No afecta al build del frontend: tsconfig.json de la raíz no la referencia.
+  "extends": "../tsconfig.app.json",
+  "compilerOptions": {
+    "tsBuildInfoFile": "../node_modules/.tmp/tsconfig.tests.tsbuildinfo",
+    "types": ["vite/client", "node", "@testing-library/jest-dom"]
+  },
+  "include": [".", "../src"]
+}
